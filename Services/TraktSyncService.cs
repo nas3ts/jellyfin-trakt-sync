@@ -29,6 +29,7 @@ public class TraktApiClient
 
     private readonly HttpClient _httpClient;
     private readonly string _clientId;
+    private readonly string _clientSecret;
     private readonly string _accessToken;
     private readonly ILogger _logger;
 
@@ -40,6 +41,7 @@ public class TraktApiClient
         ILogger logger)
     {
         _clientId = clientId;
+        _clientSecret = clientSecret;
         _logger = logger;
 
         _httpClient = new HttpClient
@@ -50,8 +52,12 @@ public class TraktApiClient
 
         _httpClient.DefaultRequestHeaders.Add("trakt-api-version", ApiVersion);
         _httpClient.DefaultRequestHeaders.Add("trakt-api-key", clientId);
-        _httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {accessToken}");
         _httpClient.DefaultRequestHeaders.Add("Content-Type", "application/json");
+
+        if (!string.IsNullOrWhiteSpace(accessToken))
+        {
+            _httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {accessToken}");
+        }
 
         // Store for refresh logic
         ClientSecret = clientSecret;
@@ -60,6 +66,109 @@ public class TraktApiClient
 
     public string ClientSecret { get; }
     public string RefreshToken { get; }
+
+    /// <summary>
+    /// Starts the Trakt Device Code OAuth flow.
+    /// Returns the device code, user code, verification URL, and polling interval.
+    /// </summary>
+    public async Task<DeviceCodeResponse?> RequestDeviceCodeAsync(CancellationToken cancellationToken = default)
+    {
+        var request = new { client_id = _clientId };
+
+        var response = await _httpClient.PostAsJsonAsync("/oauth/device/code", request, cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogError("Failed to request Trakt device code: {StatusCode} {Error}", response.StatusCode, errorContent);
+            return null;
+        }
+
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+        return new DeviceCodeResponse
+        {
+            DeviceCode = result.TryGetProperty("device_code", out var dc) ? dc.GetString() ?? string.Empty : string.Empty,
+            UserCode = result.TryGetProperty("user_code", out var uc) ? uc.GetString() ?? string.Empty : string.Empty,
+            VerificationUrl = result.TryGetProperty("verification_url", out var vu) ? vu.GetString() ?? string.Empty : string.Empty,
+            ExpiresIn = result.TryGetProperty("expires_in", out var ei) ? ei.GetInt32() : 0,
+            Interval = result.TryGetProperty("interval", out var iv) ? iv.GetInt32() : 5
+        };
+    }
+
+    /// <summary>
+    /// Polls Trakt for an access token after the user has authorized the device code.
+    /// </summary>
+    public async Task<TokenResponse?> PollForAccessTokenAsync(
+        string deviceCode,
+        CancellationToken cancellationToken = default)
+    {
+        var request = new
+        {
+            code = deviceCode,
+            client_id = _clientId,
+            client_secret = string.IsNullOrWhiteSpace(_clientSecret) ? null : _clientSecret
+        };
+
+        var response = await _httpClient.PostAsJsonAsync("/oauth/token", request, cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogError("Failed to poll Trakt token: {StatusCode} {Error}", response.StatusCode, errorContent);
+            return null;
+        }
+
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+        return new TokenResponse
+        {
+            AccessToken = result.TryGetProperty("access_token", out var at) ? at.GetString() ?? string.Empty : string.Empty,
+            RefreshToken = result.TryGetProperty("refresh_token", out var rt) ? rt.GetString() ?? string.Empty : string.Empty,
+            ExpiresIn = result.TryGetProperty("expires_in", out var ei) ? ei.GetInt32() : 0
+        };
+    }
+
+    /// <summary>
+    /// Refreshes the OAuth access token using the refresh token.
+    /// </summary>
+    public async Task<TokenResponse?> RefreshAccessTokenAsync(CancellationToken cancellationToken = default)
+    {
+        var refreshRequest = new
+        {
+            refresh_token = RefreshToken,
+            client_id = _clientId,
+            client_secret = string.IsNullOrWhiteSpace(ClientSecret) ? null : ClientSecret,
+            redirect_uri = "urn:ietf:wg:oauth:2.0:oob",
+            grant_type = "refresh_token"
+        };
+
+        var response = await _httpClient.PostAsync(
+            "/oauth/token",
+            JsonContent.Create(refreshRequest),
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogError("Failed to refresh Trakt access token: {StatusCode}", response.StatusCode);
+            return null;
+        }
+
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+        return new TokenResponse
+        {
+            AccessToken = result.TryGetProperty("access_token", out var at) ? at.GetString() ?? string.Empty : string.Empty,
+            RefreshToken = result.TryGetProperty("refresh_token", out var rt) ? rt.GetString() ?? string.Empty : string.Empty,
+            ExpiresIn = result.TryGetProperty("expires_in", out var ei) ? ei.GetInt32() : 0
+        };
+    }
+
+    /// <summary>
+    /// Updates the authorization header with a new access token.
+    /// </summary>
+    public void UpdateAccessToken(string newAccessToken)
+    {
+        _httpClient.DefaultRequestHeaders.Remove("Authorization");
+        _httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {newAccessToken}");
+    }
 
     /// <summary>
     /// Gets or creates a Trakt list for the given BoxSet name.
@@ -179,35 +288,6 @@ public class TraktApiClient
     }
 
     /// <summary>
-    /// Refreshes the OAuth access token using the refresh token.
-    /// </summary>
-    public async Task<string?> RefreshAccessTokenAsync(CancellationToken cancellationToken = default)
-    {
-        var refreshRequest = new
-        {
-            refresh_token = RefreshToken,
-            client_id = _clientId,
-            client_secret = ClientSecret,
-            redirect_uri = "urn:ietf:wg:oauth:2.0:oob",
-            grant_type = "refresh_token"
-        };
-
-        var response = await _httpClient.PostAsync(
-            "/oauth/token",
-            JsonContent.Create(refreshRequest),
-            cancellationToken);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogError("Failed to refresh Trakt access token: {StatusCode}", response.StatusCode);
-            return null;
-        }
-
-        var tokenResponse = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-        return tokenResponse.TryGetProperty("access_token", out var token) ? token.GetString() : null;
-    }
-
-    /// <summary>
     /// Converts a list name to a URL-friendly slug.
     /// </summary>
     private static string Slugify(string name)
@@ -223,15 +303,28 @@ public class TraktApiClient
         }
         return sb.ToString().Trim().Replace(' ', '-');
     }
+}
 
-    /// <summary>
-    /// Updates the authorization header with a new access token.
-    /// </summary>
-    public void UpdateAccessToken(string newAccessToken)
-    {
-        _httpClient.DefaultRequestHeaders.Remove("Authorization");
-        _httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {newAccessToken}");
-    }
+/// <summary>
+/// Response from Trakt device code request.
+/// </summary>
+public class DeviceCodeResponse
+{
+    public string DeviceCode { get; set; } = string.Empty;
+    public string UserCode { get; set; } = string.Empty;
+    public string VerificationUrl { get; set; } = string.Empty;
+    public int ExpiresIn { get; set; }
+    public int Interval { get; set; }
+}
+
+/// <summary>
+/// Response from Trakt token endpoints.
+/// </summary>
+public class TokenResponse
+{
+    public string AccessToken { get; set; } = string.Empty;
+    public string RefreshToken { get; set; } = string.Empty;
+    public int ExpiresIn { get; set; }
 }
 
 /// <summary>
@@ -276,6 +369,51 @@ public class TraktSyncService
             _config.TraktAccessToken,
             _config.TraktRefreshToken,
             _logger);
+    }
+
+    /// <summary>
+    /// Starts the Trakt Device Code OAuth flow.
+    /// Returns the device code response with user code and verification URL.
+    /// Call PollForDeviceTokenAsync after the user authorizes at the verification URL.
+    /// </summary>
+    public async Task<DeviceCodeResponse?> StartDeviceCodeFlowAsync()
+    {
+        if (_traktClient == null)
+        {
+            _logger.LogWarning("Trakt Sync client not initialized");
+            return null;
+        }
+
+        return await _traktClient.RequestDeviceCodeAsync();
+    }
+
+    /// <summary>
+    /// Polls Trakt for an access token after the user has authorized the device code.
+    /// Updates the plugin configuration with the new tokens on success.
+    /// </summary>
+    public async Task<bool> PollForDeviceTokenAsync(string deviceCode)
+    {
+        if (_traktClient == null)
+        {
+            _logger.LogWarning("Trakt Sync client not initialized");
+            return false;
+        }
+
+        var tokenResponse = await _traktClient.PollForAccessTokenAsync(deviceCode);
+        if (tokenResponse == null || string.IsNullOrWhiteSpace(tokenResponse.AccessToken))
+        {
+            return false;
+        }
+
+        // Update configuration with new tokens
+        _config.TraktAccessToken = tokenResponse.AccessToken;
+        _config.TraktRefreshToken = tokenResponse.RefreshToken;
+
+        // Reinitialize the client with the new access token
+        InitializeTraktClient();
+
+        _logger.LogInformation("Trakt device code authorization successful");
+        return true;
     }
 
     public void StartScheduledSync()

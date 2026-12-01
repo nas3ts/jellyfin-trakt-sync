@@ -26,16 +26,18 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>
     /// Trakt OAuth2 client ID (from trakt.tv/oauth/applications).
+    /// Required for both manual token entry and Device Code flow.
     /// </summary>
     public string TraktClientId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Trakt OAuth2 client secret.
+    /// Trakt OAuth2 client secret (optional — not required for PKCE/Device Code apps).
+    /// Leave blank if your Trakt app was created with PKCE (no secret issued).
     /// </summary>
     public string TraktClientSecret { get; set; } = string.Empty;
 
     /// <summary>
-    /// Trakt OAuth2 access token (obtained via OAuth flow).
+    /// Trakt OAuth2 access token (obtained via OAuth flow or Device Code flow).
     /// </summary>
     public string TraktAccessToken { get; set; } = string.Empty;
 

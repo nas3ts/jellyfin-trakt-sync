@@ -92,6 +92,7 @@
             border-radius: 4px;
             font-size: 0.85rem;
             color: #f87171;
+            word-break: break-all;
         }
         .help {
             font-size: 0.8rem;
@@ -106,6 +107,25 @@
         .sync-btn:disabled { background: #444; color: #888; }
         .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
         @media (max-width: 600px) { .grid-2 { grid-template-columns: 1fr; } }
+        .device-code-card {
+            background: #1a1a1a;
+            border: 2px dashed #4ade80;
+            border-radius: 8px;
+            padding: 24px;
+            text-align: center;
+        }
+        .user-code {
+            font-size: 2rem;
+            font-weight: bold;
+            letter-spacing: 2px;
+            color: #4ade80;
+            margin: 12px 0;
+        }
+        .verification-url {
+            font-family: 'Monaco', 'Consolas', monospace;
+            color: #60a5fa;
+            word-break: break-all;
+        }
     </style>
 </head>
 <body>
@@ -116,17 +136,18 @@
 
     <div class="card">
         <h2>Trakt API Credentials</h2>
-        <p>Get your Client ID and Client Secret from <a href="https://trakt.tv/oauth/applications/new" target="_blank" rel="noopener" style="color: #4ade80;">Trakt OAuth Applications</a>.</p>
+        <p>Get your Client ID from <a href="https://trakt.tv/oauth/applications/new" target="_blank" rel="noopener" style="color: #4ade80;">Trakt OAuth Applications</a>.</p>
+        <p class="help">Trakt now uses PKCE for authentication — no Client Secret is required. Leave Client Secret blank.</p>
 
-        <div class="grid-2">
-            <div class="form-group">
-                <label for="traktClientId">Client ID</label>
-                <input type="text" id="traktClientId" placeholder="your_trakt_client_id">
-            </div>
-            <div class="form-group">
-                <label for="traktClientSecret">Client Secret</label>
-                <input type="password" id="traktClientSecret" placeholder="your_trakt_client_secret">
-            </div>
+        <div class="form-group">
+            <label for="traktClientId">Client ID</label>
+            <input type="text" id="traktClientId" placeholder="your_trakt_client_id">
+        </div>
+
+        <div class="form-group">
+            <label for="traktClientSecret">Client Secret (optional)</label>
+            <input type="password" id="traktClientSecret" placeholder="leave blank for PKCE apps">
+            <p class="help">Only needed if your Trakt app was issued a secret. PKCE apps do not have one.</p>
         </div>
 
         <div class="form-group">
@@ -138,12 +159,32 @@
         <div class="form-group">
             <label for="traktAccessToken">Access Token</label>
             <input type="password" id="traktAccessToken" placeholder="oauth_access_token">
-            <p class="help">Obtained after OAuth authorization. See Trakt OAuth docs for the flow.</p>
+            <p class="help">Obtained after OAuth authorization via Device Code flow below.</p>
         </div>
 
         <div class="form-group">
             <label for="traktRefreshToken">Refresh Token</label>
             <input type="password" id="traktRefreshToken" placeholder="oauth_refresh_token">
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Device Code Authorization (Recommended)</h2>
+        <p>Authorize Jellyfin Trakt Sync with your Trakt account using Trakt's Device Code flow.</p>
+
+        <div class="device-code-card hidden" id="deviceCodeCard">
+            <h3>Authorize on Trakt</h3>
+            <p>Go to <a href="#" id="verificationUrlLink" target="_blank" style="color: #4ade80;">trakt.tv/activate</a> and enter this code:</p>
+            <div class="user-code" id="userCodeDisplay">----</div>
+            <p class="help">Code expires in <span id="expiresInDisplay">0</span> seconds.</p>
+            <button id="pollTokenBtn" class="sync-btn">Check for Access Token</button>
+            <p class="help">Click this after you've authorized on Trakt. Polls every few seconds until approved.</p>
+            <div id="deviceCodeResult" class="status hidden"></div>
+        </div>
+
+        <div class="form-group">
+            <button id="getDeviceCodeBtn">Get Device Code</button>
+            <p class="help">Click to generate a device code, then authorize at the URL shown above.</p>
         </div>
     </div>
 
@@ -205,6 +246,16 @@
         const statusEl = document.getElementById('status');
         const syncResultEl = document.getElementById('syncResult');
         const syncBtn = document.getElementById('syncNowBtn');
+        const getDeviceCodeBtn = document.getElementById('getDeviceCodeBtn');
+        const pollTokenBtn = document.getElementById('pollTokenBtn');
+        const deviceCodeCard = document.getElementById('deviceCodeCard');
+        const userCodeDisplay = document.getElementById('userCodeDisplay');
+        const verificationUrlLink = document.getElementById('verificationUrlLink');
+        const expiresInDisplay = document.getElementById('expiresInDisplay');
+        const deviceCodeResult = document.getElementById('deviceCodeResult');
+
+        let deviceCode = null;
+        let pollInterval = null;
 
         // Load existing configuration
         async function loadConfig() {
@@ -243,14 +294,16 @@
             `;
         }
 
-        function showStatus(message, type) {
-            statusEl.textContent = message;
-            statusEl.className = `status ${type}`;
-            statusEl.classList.remove('hidden');
+        function showStatus(message, type, el = null) {
+            const target = el || statusEl;
+            target.textContent = message;
+            target.className = `status ${type}`;
+            target.classList.remove('hidden');
         }
 
-        function hideStatus() {
-            statusEl.classList.add('hidden');
+        function hideStatus(el = null) {
+            const target = el || statusEl;
+            target.classList.add('hidden');
         }
 
         // Save configuration
@@ -304,7 +357,6 @@
                 syncResultEl.className = 'status success';
                 syncResultEl.classList.remove('hidden');
 
-                // Refresh config to show updated last sync info
                 await loadConfig();
             } catch (err) {
                 syncResultEl.textContent = 'Sync failed: ' + err.message;
@@ -313,6 +365,112 @@
             } finally {
                 syncBtn.disabled = false;
                 syncBtn.textContent = 'Sync Now';
+            }
+        });
+
+        // Device Code: Get device code
+        getDeviceCodeBtn.addEventListener('click', async () => {
+            getDeviceCodeBtn.disabled = true;
+            getDeviceCodeBtn.textContent = 'Generating...';
+            hideStatus(deviceCodeResult);
+
+            try {
+                const response = await fetch('/jelliopptrakt/device-code', {
+                    method: 'POST'
+                });
+
+                if (!response.ok) throw new Error('Failed to get device code: ' + response.status);
+
+                const result = await response.json();
+                deviceCode = result.device_code;
+                userCodeDisplay.textContent = result.user_code;
+                verificationUrlLink.href = result.verification_url;
+                verificationUrlLink.textContent = result.verification_url;
+                expiresInDisplay.textContent = result.expires_in;
+
+                deviceCodeCard.classList.remove('hidden');
+
+                // Start countdown
+                let seconds = result.expires_in;
+                const countdown = setInterval(() => {
+                    seconds--;
+                    expiresInDisplay.textContent = seconds;
+                    if (seconds <= 0) {
+                        clearInterval(countdown);
+                    }
+                }, 1000);
+
+                showStatus('Device code generated. Authorize on Trakt now!', 'info', deviceCodeResult);
+            } catch (err) {
+                showStatus('Failed to get device code: ' + err.message, 'error', deviceCodeResult);
+            } finally {
+                getDeviceCodeBtn.disabled = false;
+                getDeviceCodeBtn.textContent = 'Get Device Code';
+            }
+        });
+
+        // Device Code: Poll for access token
+        pollTokenBtn.addEventListener('click', async () => {
+            if (!deviceCode) {
+                showStatus('No device code to poll. Generate one first.', 'error', deviceCodeResult);
+                return;
+            }
+
+            pollTokenBtn.disabled = true;
+            pollTokenBtn.textContent = 'Polling...';
+
+            try {
+                const response = await fetch('/jelliopptrakt/device-token', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ device_code: deviceCode })
+                });
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    if (response.status === 400) {
+                        showStatus('Authorization pending. Please authorize on Trakt first.', 'info', deviceCodeResult);
+                    } else {
+                        showStatus('Polling failed: ' + errorText, 'error', deviceCodeResult);
+                    }
+                    return;
+                }
+
+                const result = await response.json();
+                document.getElementById('traktAccessToken').value = result.access_token || '';
+                document.getElementById('traktRefreshToken').value = result.refresh_token || '';
+
+                // Save config with new tokens
+                const config = {
+                    traktClientId: document.getElementById('traktClientId').value,
+                    traktClientSecret: document.getElementById('traktClientSecret').value,
+                    traktUsername: document.getElementById('traktUsername').value,
+                    traktAccessToken: result.access_token || '',
+                    traktRefreshToken: result.refresh_token || '',
+                    syncEnabled: document.getElementById('syncEnabled').checked,
+                    syncIntervalMinutes: parseInt(document.getElementById('syncIntervalMinutes').value) || 1440,
+                    createMissingLists: document.getElementById('createMissingLists').checked,
+                    removeOrphanedItems: document.getElementById('removeOrphanedItems').checked,
+                    traktListsPrefix: document.getElementById('traktListsPrefix').value || 'Jellyfin'
+                };
+
+                const saveResponse = await fetch('/jelliopptrakt/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(config)
+                });
+
+                if (saveResponse.ok) {
+                    showStatus('Authorization successful! Tokens saved.', 'success', deviceCodeResult);
+                    setTimeout(() => hideStatus(deviceCodeResult), 3000);
+                } else {
+                    showStatus('Tokens received but failed to save configuration.', 'error', deviceCodeResult);
+                }
+            } catch (err) {
+                showStatus('Polling failed: ' + err.message, 'error', deviceCodeResult);
+            } finally {
+                pollTokenBtn.disabled = false;
+                pollTokenBtn.textContent = 'Check for Access Token';
             }
         });
 

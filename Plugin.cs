@@ -94,4 +94,39 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         }
         await _syncService.SyncAllBoxSetsAsync();
     }
+
+    /// <summary>
+    /// Starts the Trakt Device Code OAuth flow.
+    /// Returns the device code response with user code and verification URL.
+    /// </summary>
+    public async Task<DeviceCodeResponse?> StartDeviceCodeFlowAsync()
+    {
+        _logger.LogInformation("Starting Trakt device code flow");
+        if (_syncService == null)
+        {
+            _syncService = new TraktSyncService(
+                _userManager,
+                _libraryManager,
+                Configuration,
+                _logger);
+        }
+        return await _syncService.StartDeviceCodeFlowAsync();
+    }
+
+    /// <summary>
+    /// Polls Trakt for an access token after the user has authorized the device code.
+    /// </summary>
+    public async Task<bool> PollForDeviceTokenAsync(string deviceCode)
+    {
+        _logger.LogInformation("Polling for Trakt device token");
+        if (_syncService == null)
+        {
+            _syncService = new TraktSyncService(
+                _userManager,
+                _libraryManager,
+                Configuration,
+                _logger);
+        }
+        return await _syncService.PollForDeviceTokenAsync(deviceCode);
+    }
 }
