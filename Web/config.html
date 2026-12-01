@@ -126,18 +126,32 @@
             color: #60a5fa;
             word-break: break-all;
         }
+        .auth-warning {
+            background: rgba(248, 113, 113, 0.1);
+            border: 1px solid #f87171;
+            color: #f87171;
+            padding: 12px 16px;
+            border-radius: 6px;
+            margin-bottom: 24px;
+            font-size: 0.9rem;
+        }
     </style>
 </head>
 <body>
     <h1>Trakt Sync Configuration</h1>
     <p>Sync Jellyfin BoxSets as Trakt lists. Configure your Trakt API credentials below.</p>
 
+    <div id="authWarning" class="auth-warning hidden">
+        <strong>Note:</strong> Saving configuration requires you to be logged into Jellyfin in this browser.
+        If save fails, please log into Jellyfin and try again, or configure via the Jellyfin dashboard.
+    </div>
+
     <div id="status" class="status hidden"></div>
 
     <div class="card">
         <h2>Trakt API Credentials</h2>
         <p>Get your Client ID from <a href="https://trakt.tv/oauth/applications/new" target="_blank" rel="noopener" style="color: #4ade80;">Trakt OAuth Applications</a>.</p>
-        <p class="help">Trakt now uses PKCE for authentication — no Client Secret is required. Leave Client Secret blank.</p>
+        <p class="help">Trakt uses PKCE for authentication — no Client Secret is required. Leave Client Secret blank.</p>
 
         <div class="form-group">
             <label for="traktClientId">Client ID</label>
@@ -166,6 +180,9 @@
             <label for="traktRefreshToken">Refresh Token</label>
             <input type="password" id="traktRefreshToken" placeholder="oauth_refresh_token">
         </div>
+
+        <button id="saveBtn">Save Configuration</button>
+        <div id="saveResult" class="status hidden"></div>
     </div>
 
     <div class="card">
@@ -177,8 +194,8 @@
             <p>Go to <a href="#" id="verificationUrlLink" target="_blank" style="color: #4ade80;">trakt.tv/activate</a> and enter this code:</p>
             <div class="user-code" id="userCodeDisplay">----</div>
             <p class="help">Code expires in <span id="expiresInDisplay">0</span> seconds.</p>
-            <button id="pollTokenBtn" class="sync-btn">Check for Access Token</button>
-            <p class="help">Click this after you've authorized on Trakt. Polls every few seconds until approved.</p>
+            <button id="pollTokenBtn">Check for Access Token</button>
+            <p class="help">Click this after you've authorized on Trakt. Polls until approved.</p>
             <div id="deviceCodeResult" class="status hidden"></div>
         </div>
 
@@ -207,7 +224,7 @@
 
         <div class="form-group">
             <label class="checkbox-label">
-                <input type="checkbox" id="createMissingLists">
+                <input type="checkbox" id="createMissingLists" checked>
                 Create missing Trakt lists
             </label>
             <p class="help">Automatically create Trakt lists for BoxSets that don't exist on Trakt yet.</p>
@@ -229,13 +246,6 @@
     </div>
 
     <div class="card">
-        <h2>Manual Sync</h2>
-        <p>Trigger an immediate sync of all BoxSets to Trakt.</p>
-        <button class="sync-btn" id="syncNowBtn">Sync Now</button>
-        <div id="syncResult" class="status hidden"></div>
-    </div>
-
-    <div class="card">
         <h2>Last Sync Status</h2>
         <div id="lastSyncInfo">
             <p>No sync has been run yet.</p>
@@ -243,9 +253,10 @@
     </div>
 
     <script>
+        const PLUGIN_ID = 'e874be83-fe36-4568-abac-f5ce0574b410';
         const statusEl = document.getElementById('status');
-        const syncResultEl = document.getElementById('syncResult');
-        const syncBtn = document.getElementById('syncNowBtn');
+        const saveResultEl = document.getElementById('saveResult');
+        const saveBtn = document.getElementById('saveBtn');
         const getDeviceCodeBtn = document.getElementById('getDeviceCodeBtn');
         const pollTokenBtn = document.getElementById('pollTokenBtn');
         const deviceCodeCard = document.getElementById('deviceCodeCard');
@@ -253,46 +264,10 @@
         const verificationUrlLink = document.getElementById('verificationUrlLink');
         const expiresInDisplay = document.getElementById('expiresInDisplay');
         const deviceCodeResult = document.getElementById('deviceCodeResult');
+        const authWarning = document.getElementById('authWarning');
 
         let deviceCode = null;
         let pollInterval = null;
-
-        // Load existing configuration
-        async function loadConfig() {
-            try {
-                const response = await fetch('/jelliopptrakt/config');
-                if (!response.ok) throw new Error('Failed to load config');
-                const config = await response.json();
-
-                document.getElementById('traktClientId').value = config.traktClientId || '';
-                document.getElementById('traktClientSecret').value = config.traktClientSecret || '';
-                document.getElementById('traktUsername').value = config.traktUsername || '';
-                document.getElementById('traktAccessToken').value = config.traktAccessToken || '';
-                document.getElementById('traktRefreshToken').value = config.traktRefreshToken || '';
-                document.getElementById('syncEnabled').checked = config.syncEnabled || false;
-                document.getElementById('syncIntervalMinutes').value = config.syncIntervalMinutes || 1440;
-                document.getElementById('createMissingLists').checked = config.createMissingLists !== false;
-                document.getElementById('removeOrphanedItems').checked = config.removeOrphanedItems || false;
-                document.getElementById('traktListsPrefix').value = config.traktListsPrefix || 'Jellyfin';
-
-                updateLastSyncInfo(config);
-            } catch (err) {
-                showStatus('Failed to load configuration: ' + err.message, 'error');
-            }
-        }
-
-        function updateLastSyncInfo(config) {
-            const info = document.getElementById('lastSyncInfo');
-            if (!config.lastSyncAt) {
-                info.innerHTML = '<p>No sync has been run yet.</p>';
-                return;
-            }
-            info.innerHTML = `
-                <p><strong>Last sync:</strong> ${new Date(config.lastSyncAt).toLocaleString()}</p>
-                <p><strong>BoxSets synced:</strong> ${config.lastSyncedBoxSetCount || 0}</p>
-                <p><strong>Items synced:</strong> ${config.lastSyncedItemCount || 0}</p>
-            `;
-        }
 
         function showStatus(message, type, el = null) {
             const target = el || statusEl;
@@ -306,80 +281,136 @@
             target.classList.add('hidden');
         }
 
+        async function apiRequest(path, options = {}) {
+            const response = await fetch(path, {
+                credentials: 'include',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...options.headers
+                },
+                ...options
+            });
+            return response;
+        }
+
+        async function loadConfig() {
+            try {
+                const response = await apiRequest(`/Plugins/${PLUGIN_ID}/Configuration`);
+                if (response.status === 401) {
+                    authWarning.classList.remove('hidden');
+                    return;
+                }
+                if (!response.ok) throw new Error('Failed to load config');
+
+                const config = await response.json();
+
+                document.getElementById('traktClientId').value = config.TraktClientId || '';
+                document.getElementById('traktClientSecret').value = config.TraktClientSecret || '';
+                document.getElementById('traktUsername').value = config.TraktUsername || '';
+                document.getElementById('traktAccessToken').value = config.TraktAccessToken || '';
+                document.getElementById('traktRefreshToken').value = config.TraktRefreshToken || '';
+                document.getElementById('syncEnabled').checked = config.SyncEnabled || false;
+                document.getElementById('syncIntervalMinutes').value = config.SyncIntervalMinutes || 1440;
+                document.getElementById('createMissingLists').checked = config.CreateMissingLists !== false;
+                document.getElementById('removeOrphanedItems').checked = config.RemoveOrphanedItems || false;
+                document.getElementById('traktListsPrefix').value = config.TraktListsPrefix || 'Jellyfin';
+
+                updateLastSyncInfo(config);
+            } catch (err) {
+                console.error('Failed to load config:', err);
+            }
+        }
+
+        function updateLastSyncInfo(config) {
+            const info = document.getElementById('lastSyncInfo');
+            if (!config.LastSyncAt || config.LastSyncAt === '0001-01-01T00:00:00') {
+                info.innerHTML = '<p>No sync has been run yet.</p>';
+                return;
+            }
+            info.innerHTML = `
+                <p><strong>Last sync:</strong> ${new Date(config.LastSyncAt).toLocaleString()}</p>
+                <p><strong>BoxSets synced:</strong> ${config.LastSyncedBoxSetCount || 0}</p>
+                <p><strong>Items synced:</strong> ${config.LastSyncedItemCount || 0}</p>
+            `;
+        }
+
         // Save configuration
         document.querySelector('form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
-            hideStatus();
+        });
+
+        saveBtn.addEventListener('click', async () => {
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving...';
+            hideStatus(saveResultEl);
 
             const config = {
-                traktClientId: document.getElementById('traktClientId').value,
-                traktClientSecret: document.getElementById('traktClientSecret').value,
-                traktUsername: document.getElementById('traktUsername').value,
-                traktAccessToken: document.getElementById('traktAccessToken').value,
-                traktRefreshToken: document.getElementById('traktRefreshToken').value,
-                syncEnabled: document.getElementById('syncEnabled').checked,
-                syncIntervalMinutes: parseInt(document.getElementById('syncIntervalMinutes').value) || 1440,
-                createMissingLists: document.getElementById('createMissingLists').checked,
-                removeOrphanedItems: document.getElementById('removeOrphanedItems').checked,
-                traktListsPrefix: document.getElementById('traktListsPrefix').value || 'Jellyfin'
+                Id: PLUGIN_ID,
+                Configuration: {
+                    TraktClientId: document.getElementById('traktClientId').value,
+                    TraktClientSecret: document.getElementById('traktClientSecret').value,
+                    TraktUsername: document.getElementById('traktUsername').value,
+                    TraktAccessToken: document.getElementById('traktAccessToken').value,
+                    TraktRefreshToken: document.getElementById('traktRefreshToken').value,
+                    SyncEnabled: document.getElementById('syncEnabled').checked,
+                    SyncIntervalMinutes: parseInt(document.getElementById('syncIntervalMinutes').value) || 1440,
+                    CreateMissingLists: document.getElementById('createMissingLists').checked,
+                    RemoveOrphanedItems: document.getElementById('removeOrphanedItems').checked,
+                    TraktListsPrefix: document.getElementById('traktListsPrefix').value || 'Jellyfin'
+                }
             };
 
             try {
-                const response = await fetch('/jelliopptrakt/config', {
+                const response = await apiRequest(`/Plugins/${PLUGIN_ID}/Configuration`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(config)
                 });
 
+                if (response.status === 401) {
+                    showStatus('Authentication failed. Please log into Jellyfin and try again.', 'error', saveResultEl);
+                    authWarning.classList.remove('hidden');
+                    return;
+                }
                 if (!response.ok) throw new Error('Failed to save configuration');
-                showStatus('Configuration saved successfully!', 'success');
+
+                showStatus('Configuration saved successfully!', 'success', saveResultEl);
                 setTimeout(hideStatus, 3000);
             } catch (err) {
-                showStatus('Failed to save configuration: ' + err.message, 'error');
-            }
-        });
-
-        // Manual sync
-        syncBtn.addEventListener('click', async () => {
-            syncBtn.disabled = true;
-            syncBtn.textContent = 'Syncing...';
-            syncResultEl.classList.add('hidden');
-
-            try {
-                const response = await fetch('/jelliopptrakt/sync', {
-                    method: 'POST'
-                });
-
-                if (!response.ok) throw new Error('Sync failed: ' + response.status);
-
-                const result = await response.json();
-                syncResultEl.textContent = `Sync complete: ${result.boxSetCount} BoxSet(s), ${result.itemCount} item(s)`;
-                syncResultEl.className = 'status success';
-                syncResultEl.classList.remove('hidden');
-
-                await loadConfig();
-            } catch (err) {
-                syncResultEl.textContent = 'Sync failed: ' + err.message;
-                syncResultEl.className = 'status error';
-                syncResultEl.classList.remove('hidden');
+                showStatus('Failed to save configuration: ' + err.message, 'error', saveResultEl);
             } finally {
-                syncBtn.disabled = false;
-                syncBtn.textContent = 'Sync Now';
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Save Configuration';
             }
         });
 
-        // Device Code: Get device code
+        // Device Code: Get device code (call Trakt directly - CORS enabled)
         getDeviceCodeBtn.addEventListener('click', async () => {
+            const clientId = document.getElementById('traktClientId').value;
+            if (!clientId) {
+                showStatus('Please enter your Trakt Client ID first.', 'error', deviceCodeResult);
+                deviceCodeResult.classList.remove('hidden');
+                return;
+            }
+
             getDeviceCodeBtn.disabled = true;
             getDeviceCodeBtn.textContent = 'Generating...';
             hideStatus(deviceCodeResult);
 
             try {
-                const response = await fetch('/jelliopptrakt/device-code', {
-                    method: 'POST'
+                const response = await fetch('https://api.trakt.tv/oauth/device/code', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'trakt-api-version': '2',
+                        'trakt-api-key': clientId
+                    },
+                    body: JSON.stringify({ client_id: clientId })
                 });
 
-                if (!response.ok) throw new Error('Failed to get device code: ' + response.status);
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(`Trakt API error: ${response.status} ${errorText}`);
+                }
 
                 const result = await response.json();
                 deviceCode = result.device_code;
@@ -390,84 +421,96 @@
 
                 deviceCodeCard.classList.remove('hidden');
 
-                // Start countdown
                 let seconds = result.expires_in;
                 const countdown = setInterval(() => {
                     seconds--;
                     expiresInDisplay.textContent = seconds;
-                    if (seconds <= 0) {
-                        clearInterval(countdown);
-                    }
+                    if (seconds <= 0) clearInterval(countdown);
                 }, 1000);
 
                 showStatus('Device code generated. Authorize on Trakt now!', 'info', deviceCodeResult);
             } catch (err) {
                 showStatus('Failed to get device code: ' + err.message, 'error', deviceCodeResult);
+                deviceCodeResult.classList.remove('hidden');
             } finally {
                 getDeviceCodeBtn.disabled = false;
                 getDeviceCodeBtn.textContent = 'Get Device Code';
             }
         });
 
-        // Device Code: Poll for access token
+        // Device Code: Poll for access token (call Trakt directly - CORS enabled)
         pollTokenBtn.addEventListener('click', async () => {
             if (!deviceCode) {
                 showStatus('No device code to poll. Generate one first.', 'error', deviceCodeResult);
+                deviceCodeResult.classList.remove('hidden');
                 return;
             }
 
+            const clientId = document.getElementById('traktClientId').value;
             pollTokenBtn.disabled = true;
             pollTokenBtn.textContent = 'Polling...';
 
             try {
-                const response = await fetch('/jelliopptrakt/device-token', {
+                const response = await fetch('https://api.trakt.tv/oauth/token', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ device_code: deviceCode })
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'trakt-api-version': '2',
+                        'trakt-api-key': clientId
+                    },
+                    body: JSON.stringify({
+                        code: deviceCode,
+                        client_id: clientId
+                    })
                 });
 
+                if (response.status === 400) {
+                    showStatus('Authorization pending. Please authorize on Trakt first.', 'info', deviceCodeResult);
+                    return;
+                }
                 if (!response.ok) {
                     const errorText = await response.text();
-                    if (response.status === 400) {
-                        showStatus('Authorization pending. Please authorize on Trakt first.', 'info', deviceCodeResult);
-                    } else {
-                        showStatus('Polling failed: ' + errorText, 'error', deviceCodeResult);
-                    }
-                    return;
+                    throw new Error(`Trakt API error: ${response.status} ${errorText}`);
                 }
 
                 const result = await response.json();
-                document.getElementById('traktAccessToken').value = result.access_token || '';
-                document.getElementById('traktRefreshToken').value = result.refresh_token || '';
 
-                // Save config with new tokens
+                // Save tokens to config via Jellyfin API
                 const config = {
-                    traktClientId: document.getElementById('traktClientId').value,
-                    traktClientSecret: document.getElementById('traktClientSecret').value,
-                    traktUsername: document.getElementById('traktUsername').value,
-                    traktAccessToken: result.access_token || '',
-                    traktRefreshToken: result.refresh_token || '',
-                    syncEnabled: document.getElementById('syncEnabled').checked,
-                    syncIntervalMinutes: parseInt(document.getElementById('syncIntervalMinutes').value) || 1440,
-                    createMissingLists: document.getElementById('createMissingLists').checked,
-                    removeOrphanedItems: document.getElementById('removeOrphanedItems').checked,
-                    traktListsPrefix: document.getElementById('traktListsPrefix').value || 'Jellyfin'
+                    Id: PLUGIN_ID,
+                    Configuration: {
+                        TraktClientId: document.getElementById('traktClientId').value,
+                        TraktClientSecret: document.getElementById('traktClientSecret').value,
+                        TraktUsername: document.getElementById('traktUsername').value,
+                        TraktAccessToken: result.access_token || '',
+                        TraktRefreshToken: result.refresh_token || '',
+                        SyncEnabled: document.getElementById('syncEnabled').checked,
+                        SyncIntervalMinutes: parseInt(document.getElementById('syncIntervalMinutes').value) || 1440,
+                        CreateMissingLists: document.getElementById('createMissingLists').checked,
+                        RemoveOrphanedItems: document.getElementById('removeOrphanedItems').checked,
+                        TraktListsPrefix: document.getElementById('traktListsPrefix').value || 'Jellyfin'
+                    }
                 };
 
-                const saveResponse = await fetch('/jelliopptrakt/config', {
+                const saveResponse = await apiRequest(`/Plugins/${PLUGIN_ID}/Configuration`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(config)
                 });
 
-                if (saveResponse.ok) {
-                    showStatus('Authorization successful! Tokens saved.', 'success', deviceCodeResult);
-                    setTimeout(() => hideStatus(deviceCodeResult), 3000);
-                } else {
-                    showStatus('Tokens received but failed to save configuration.', 'error', deviceCodeResult);
+                if (saveResponse.status === 401) {
+                    showStatus('Tokens received but failed to save: not authenticated to Jellyfin. Log in and try again, or manually paste tokens above.', 'error', deviceCodeResult);
+                    // Still show the tokens so user can copy them
+                    document.getElementById('traktAccessToken').value = result.access_token || '';
+                    document.getElementById('traktRefreshToken').value = result.refresh_token || '';
+                    return;
                 }
+                if (!saveResponse.ok) throw new Error('Failed to save configuration');
+
+                showStatus('Authorization successful! Tokens saved.', 'success', deviceCodeResult);
+                setTimeout(() => hideStatus(deviceCodeResult), 3000);
             } catch (err) {
                 showStatus('Polling failed: ' + err.message, 'error', deviceCodeResult);
+                deviceCodeResult.classList.remove('hidden');
             } finally {
                 pollTokenBtn.disabled = false;
                 pollTokenBtn.textContent = 'Check for Access Token';
