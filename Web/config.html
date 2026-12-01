@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trakt Sync Configuration</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 0 20px;
+            background: #1a1a1a;
+            color: #e0e0e0;
+            line-height: 1.6;
+        }
+        h1 { color: #4ade80; margin-bottom: 8px; }
+        h2 { color: #94a3b8; margin-top: 30px; font-size: 1.1rem; text-transform: uppercase; letter-spacing: 1px; }
+        p { color: #94a3b8; margin-bottom: 25px; }
+        .card {
+            background: #252525;
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 24px;
+            margin-bottom: 24px;
+        }
+        .form-group { margin-bottom: 18px; }
+        label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: 600;
+            color: #cbd5e1;
+            font-size: 0.875rem;
+        }
+        input[type="text"],
+        input[type="password"],
+        input[type="number"] {
+            width: 100%;
+            padding: 10px 14px;
+            background: #0f0f0f;
+            border: 1px solid #333;
+            border-radius: 6px;
+            color: #e0e0e0;
+            font-size: 0.95rem;
+        }
+        input[type="text"]:focus,
+        input[type="password"]:focus,
+        input[type="number"]:focus {
+            outline: none;
+            border-color: #4ade80;
+        }
+        input[type="checkbox"] {
+            margin-right: 10px;
+            accent-color: #4ade80;
+        }
+        .checkbox-label {
+            display: flex;
+            align-items: center;
+            font-weight: normal;
+            font-size: 0.9rem;
+            color: #94a3b8;
+            cursor: pointer;
+        }
+        button {
+            background: #4ade80;
+            color: #000;
+            border: none;
+            padding: 12px 28px;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 8px;
+        }
+        button:hover { background: #3fdd67; }
+        button:disabled { background: #444; color: #888; cursor: not-allowed; }
+        .status {
+            padding: 12px 16px;
+            border-radius: 6px;
+            margin-top: 16px;
+            font-size: 0.9rem;
+        }
+        .status.success { background: rgba(74, 222, 128, 0.1); border: 1px solid #4ade80; color: #4ade80; }
+        .status.error { background: rgba(248, 113, 113, 0.1); border: 1px solid #f87171; color: #f87171; }
+        .status.info { background: rgba(96, 165, 250, 0.1); border: 1px solid #60a5fa; color: #60a5fa; }
+        .hidden { display: none; }
+        .code {
+            font-family: 'Monaco', 'Consolas', monospace;
+            background: #0f0f0f;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            color: #f87171;
+        }
+        .help {
+            font-size: 0.8rem;
+            color: #64748b;
+            margin-top: 4px;
+        }
+        .sync-btn {
+            background: #3b82f6;
+            color: #fff;
+        }
+        .sync-btn:hover { background: #2563eb; }
+        .sync-btn:disabled { background: #444; color: #888; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+        @media (max-width: 600px) { .grid-2 { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+    <h1>Trakt Sync Configuration</h1>
+    <p>Sync Jellyfin BoxSets as Trakt lists. Configure your Trakt API credentials below.</p>
+
+    <div id="status" class="status hidden"></div>
+
+    <div class="card">
+        <h2>Trakt API Credentials</h2>
+        <p>Get your Client ID and Client Secret from <a href="https://trakt.tv/oauth/applications/new" target="_blank" rel="noopener" style="color: #4ade80;">Trakt OAuth Applications</a>.</p>
+
+        <div class="grid-2">
+            <div class="form-group">
+                <label for="traktClientId">Client ID</label>
+                <input type="text" id="traktClientId" placeholder="your_trakt_client_id">
+            </div>
+            <div class="form-group">
+                <label for="traktClientSecret">Client Secret</label>
+                <input type="password" id="traktClientSecret" placeholder="your_trakt_client_secret">
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="traktUsername">Trakt Username</label>
+            <input type="text" id="traktUsername" placeholder="your_trakt_username">
+            <p class="help">Lists will be created under this Trakt account.</p>
+        </div>
+
+        <div class="form-group">
+            <label for="traktAccessToken">Access Token</label>
+            <input type="password" id="traktAccessToken" placeholder="oauth_access_token">
+            <p class="help">Obtained after OAuth authorization. See Trakt OAuth docs for the flow.</p>
+        </div>
+
+        <div class="form-group">
+            <label for="traktRefreshToken">Refresh Token</label>
+            <input type="password" id="traktRefreshToken" placeholder="oauth_refresh_token">
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Sync Settings</h2>
+
+        <div class="form-group">
+            <label class="checkbox-label">
+                <input type="checkbox" id="syncEnabled">
+                Enable automatic sync
+            </label>
+            <p class="help">Automatically sync BoxSets to Trakt on a schedule.</p>
+        </div>
+
+        <div class="form-group">
+            <label for="syncIntervalMinutes">Sync Interval (minutes)</label>
+            <input type="number" id="syncIntervalMinutes" value="1440" min="60" max="525600">
+            <p class="help">Default: 1440 (24 hours). Minimum: 60 minutes.</p>
+        </div>
+
+        <div class="form-group">
+            <label class="checkbox-label">
+                <input type="checkbox" id="createMissingLists">
+                Create missing Trakt lists
+            </label>
+            <p class="help">Automatically create Trakt lists for BoxSets that don't exist on Trakt yet.</p>
+        </div>
+
+        <div class="form-group">
+            <label class="checkbox-label">
+                <input type="checkbox" id="removeOrphanedItems">
+                Remove orphaned items from Trakt lists
+            </label>
+            <p class="help">Remove items from Trakt lists that are no longer in the Jellyfin BoxSet.</p>
+        </div>
+
+        <div class="form-group">
+            <label for="traktListsPrefix">List Name Prefix</label>
+            <input type="text" id="traktListsPrefix" value="Jellyfin">
+            <p class="help">Prefix added to Trakt list names (e.g., "Jellyfin - MCU Collection").</p>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Manual Sync</h2>
+        <p>Trigger an immediate sync of all BoxSets to Trakt.</p>
+        <button class="sync-btn" id="syncNowBtn">Sync Now</button>
+        <div id="syncResult" class="status hidden"></div>
+    </div>
+
+    <div class="card">
+        <h2>Last Sync Status</h2>
+        <div id="lastSyncInfo">
+            <p>No sync has been run yet.</p>
+        </div>
+    </div>
+
+    <script>
+        const statusEl = document.getElementById('status');
+        const syncResultEl = document.getElementById('syncResult');
+        const syncBtn = document.getElementById('syncNowBtn');
+
+        // Load existing configuration
+        async function loadConfig() {
+            try {
+                const response = await fetch('/jelliopptrakt/config');
+                if (!response.ok) throw new Error('Failed to load config');
+                const config = await response.json();
+
+                document.getElementById('traktClientId').value = config.traktClientId || '';
+                document.getElementById('traktClientSecret').value = config.traktClientSecret || '';
+                document.getElementById('traktUsername').value = config.traktUsername || '';
+                document.getElementById('traktAccessToken').value = config.traktAccessToken || '';
+                document.getElementById('traktRefreshToken').value = config.traktRefreshToken || '';
+                document.getElementById('syncEnabled').checked = config.syncEnabled || false;
+                document.getElementById('syncIntervalMinutes').value = config.syncIntervalMinutes || 1440;
+                document.getElementById('createMissingLists').checked = config.createMissingLists !== false;
+                document.getElementById('removeOrphanedItems').checked = config.removeOrphanedItems || false;
+                document.getElementById('traktListsPrefix').value = config.traktListsPrefix || 'Jellyfin';
+
+                updateLastSyncInfo(config);
+            } catch (err) {
+                showStatus('Failed to load configuration: ' + err.message, 'error');
+            }
+        }
+
+        function updateLastSyncInfo(config) {
+            const info = document.getElementById('lastSyncInfo');
+            if (!config.lastSyncAt) {
+                info.innerHTML = '<p>No sync has been run yet.</p>';
+                return;
+            }
+            info.innerHTML = `
+                <p><strong>Last sync:</strong> ${new Date(config.lastSyncAt).toLocaleString()}</p>
+                <p><strong>BoxSets synced:</strong> ${config.lastSyncedBoxSetCount || 0}</p>
+                <p><strong>Items synced:</strong> ${config.lastSyncedItemCount || 0}</p>
+            `;
+        }
+
+        function showStatus(message, type) {
+            statusEl.textContent = message;
+            statusEl.className = `status ${type}`;
+            statusEl.classList.remove('hidden');
+        }
+
+        function hideStatus() {
+            statusEl.classList.add('hidden');
+        }
+
+        // Save configuration
+        document.querySelector('form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            hideStatus();
+
+            const config = {
+                traktClientId: document.getElementById('traktClientId').value,
+                traktClientSecret: document.getElementById('traktClientSecret').value,
+                traktUsername: document.getElementById('traktUsername').value,
+                traktAccessToken: document.getElementById('traktAccessToken').value,
+                traktRefreshToken: document.getElementById('traktRefreshToken').value,
+                syncEnabled: document.getElementById('syncEnabled').checked,
+                syncIntervalMinutes: parseInt(document.getElementById('syncIntervalMinutes').value) || 1440,
+                createMissingLists: document.getElementById('createMissingLists').checked,
+                removeOrphanedItems: document.getElementById('removeOrphanedItems').checked,
+                traktListsPrefix: document.getElementById('traktListsPrefix').value || 'Jellyfin'
+            };
+
+            try {
+                const response = await fetch('/jelliopptrakt/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(config)
+                });
+
+                if (!response.ok) throw new Error('Failed to save configuration');
+                showStatus('Configuration saved successfully!', 'success');
+                setTimeout(hideStatus, 3000);
+            } catch (err) {
+                showStatus('Failed to save configuration: ' + err.message, 'error');
+            }
+        });
+
+        // Manual sync
+        syncBtn.addEventListener('click', async () => {
+            syncBtn.disabled = true;
+            syncBtn.textContent = 'Syncing...';
+            syncResultEl.classList.add('hidden');
+
+            try {
+                const response = await fetch('/jelliopptrakt/sync', {
+                    method: 'POST'
+                });
+
+                if (!response.ok) throw new Error('Sync failed: ' + response.status);
+
+                const result = await response.json();
+                syncResultEl.textContent = `Sync complete: ${result.boxSetCount} BoxSet(s), ${result.itemCount} item(s)`;
+                syncResultEl.className = 'status success';
+                syncResultEl.classList.remove('hidden');
+
+                // Refresh config to show updated last sync info
+                await loadConfig();
+            } catch (err) {
+                syncResultEl.textContent = 'Sync failed: ' + err.message;
+                syncResultEl.className = 'status error';
+                syncResultEl.classList.remove('hidden');
+            } finally {
+                syncBtn.disabled = false;
+                syncBtn.textContent = 'Sync Now';
+            }
+        });
+
+        // Initialize
+        loadConfig();
+    </script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Jellyfin.Plugin.TraktSync</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Nullable>enable</Nullable>
+    <AnalysisMode>AllEnabledByDefault</AnalysisMode>
+    <Version>1.0.0</Version>
+    <Description>Jellyfin plugin to sync BoxSets as Trakt lists</Description>
+    <PackageId>Jellyfin.Plugin.TraktSync</PackageId>
+    <Authors>media-server</Authors>
+    <Company>media-server</Company>
+    <Product>Jellyfin Trakt Sync</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Jellyfin.Common" Version="12.0.0-rc1" />
+    <PackageReference Include="Jellyfin.Controller" Version="12.0.0-rc1" />
+    <PackageReference Include="Jellyfin.Model" Version="12.0.0-rc1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.9" />
+    <PackageReference Include="SerilogAnalyzer" Version="0.15.0" PrivateAssets="All" />
+    <PackageReference Include="StyleCop.Analyzers" Version="1.2.0-beta.556" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Web\config.html" />
+    <EmbeddedResource Include="Web\redirect.html" />
+    <EmbeddedResource Include="Web\index.html" />
+  </ItemGroup>
+
+</Project>

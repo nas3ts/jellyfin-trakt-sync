@@ -1,0 +1,17 @@
+# Jellyfin.Plugin.TraktSync
+*.dll
+*.pdb
+*.xml
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.DS_Thumbs
+Thumbs.db
+*.log
+.nuget/
+packages/
+project.lock.json
+/.config/
+!config.example/
