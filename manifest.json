@@ -1,8 +1,9 @@
 {
   "guid": "e874be83-fe36-4568-abac-f5ce0574b410",
   "name": "Jellyfin Trakt Sync",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Jellyfin plugin to sync BoxSets as Trakt lists",
+  "downloadUrl": "https://github.com/nas3ts/jellyfin-trakt-sync/releases/download/v1.0.1/{assembly}",
   "overview": "Synchronizes Jellyfin BoxSets (custom collections) to Trakt lists, allowing your collections to be visible across all Stremio clients and devices through AIOMetadata's Trakt integration.",
   "owner": "nas3ts",
   "category": "Metadata",
