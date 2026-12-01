@@ -241,12 +241,13 @@
 
                 byId('BoxSetPickerStatus').textContent = 'Loading BoxSets from Jellyfin...';
 
-                // Use the Jellyfin API to get all BoxSets
-                ApiClient.getItems({
-                    IncludeItemTypes: 'BoxSet',
-                    Recursive: true,
-                    Fields: 'Name,Id',
-                    SortBy: 'SortName'
+                // Use direct fetch with the same auth as the page
+                var apiUrl = ApiClient.getUrl('Items?IncludeItemTypes=BoxSet&Recursive=true&Fields=Name,Id&SortBy=SortName');
+                fetch(apiUrl, {
+                    headers: { 'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"' }
+                }).then(function (response) {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    return response.json();
                 }).then(function (result) {
                     boxSetsCache = result.Items || [];
                     renderBoxSetPicker(boxSetsCache);
