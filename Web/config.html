@@ -1,440 +1,343 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Jellyfin Trakt Sync</title>
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            max-width: 820px;
-            margin: 32px auto;
-            padding: 0 20px 40px;
-            background: #1a1a1a;
-            color: #e0e0e0;
-            line-height: 1.55;
-        }
-        h1 { color: #4ade80; margin: 0 0 6px; }
-        h2 { color: #94a3b8; margin: 0 0 16px; font-size: 1.05rem; text-transform: uppercase; letter-spacing: 1px; }
-        p { color: #94a3b8; margin: 0 0 18px; }
-        a { color: #4ade80; }
-        .card {
-            background: #252525;
-            border: 1px solid #333;
-            border-radius: 8px;
-            padding: 22px;
-            margin-bottom: 22px;
-        }
-        .form-group { margin-bottom: 16px; }
-        label {
-            display: block;
-            margin-bottom: 6px;
-            font-weight: 600;
-            color: #cbd5e1;
-            font-size: 0.875rem;
-        }
-        input[type="text"],
-        input[type="password"],
-        input[type="number"] {
-            width: 100%;
-            padding: 10px 14px;
-            background: #0f0f0f;
-            border: 1px solid #333;
-            border-radius: 6px;
-            color: #e0e0e0;
-            font-size: 0.95rem;
-        }
-        input:focus { outline: none; border-color: #4ade80; }
-        input[type="checkbox"] { margin-right: 10px; accent-color: #4ade80; }
-        .checkbox-label {
-            display: flex;
-            align-items: center;
-            font-weight: normal;
-            font-size: 0.9rem;
-            color: #94a3b8;
-            cursor: pointer;
-        }
-        button {
-            background: #4ade80;
-            color: #000;
-            border: none;
-            padding: 11px 24px;
-            border-radius: 6px;
-            font-size: 0.95rem;
-            font-weight: 600;
-            cursor: pointer;
-        }
-        button:hover { background: #3fdd67; }
-        button:disabled { background: #444; color: #888; cursor: not-allowed; }
-        .status {
-            padding: 12px 16px;
-            border-radius: 6px;
-            margin-top: 14px;
-            font-size: 0.9rem;
-            white-space: pre-wrap;
-        }
-        .status.success { background: rgba(74, 222, 128, 0.1); border: 1px solid #4ade80; color: #4ade80; }
-        .status.error { background: rgba(248, 113, 113, 0.1); border: 1px solid #f87171; color: #f87171; }
-        .status.info { background: rgba(96, 165, 250, 0.1); border: 1px solid #60a5fa; color: #60a5fa; }
-        .hidden { display: none; }
-        .help { font-size: 0.8rem; color: #64748b; margin-top: 6px; }
-        .device-code-card {
-            background: #1a1a1a;
-            border: 2px dashed #4ade80;
-            border-radius: 8px;
-            padding: 22px;
-            text-align: center;
-            margin-bottom: 18px;
-        }
-        .user-code {
-            font-size: 2rem;
-            font-weight: bold;
-            letter-spacing: 3px;
-            color: #4ade80;
-            margin: 10px 0;
-        }
-        .verification-url {
-            font-family: 'Monaco', 'Consolas', monospace;
-            color: #60a5fa;
-            word-break: break-all;
-        }
-        .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-        .notice {
-            background: rgba(96, 165, 250, 0.08);
-            border: 1px solid #3b82f6;
-            color: #93c5fd;
-            padding: 12px 16px;
-            border-radius: 6px;
-            margin-bottom: 22px;
-            font-size: 0.9rem;
-        }
-    </style>
-</head>
-<body>
-    <h1>Jellyfin Trakt Sync</h1>
-    <p>Sync Jellyfin BoxSets to Trakt lists. Lists are created lazily and updated on the schedule below.</p>
+<div id="TraktSyncConfigurationPage" data-role="page" class="page type-interior pluginConfigurationPage">
+    <div data-role="content">
+        <div class="content-primary">
+            <h1>Jellyfin Trakt Sync</h1>
+            <p class="fieldDescription">
+                Syncs Jellyfin BoxSets to Trakt lists. Create a Trakt API app at
+                <a href="https://app.trakt.tv/settings/apps/api/new" target="_blank" rel="noopener">app.trakt.tv</a>
+                and paste its Client ID below. PKCE apps do not issue a Client Secret.
+            </p>
 
-    <div id="authWarning" class="notice hidden">
-        You are not signed in to Jellyfin in this browser. Sign in to the Jellyfin dashboard first, then reload this page.
+            <form id="TraktSyncForm" onsubmit="return false;">
+                <div class="inputContainer">
+                    <input is="emby-input" type="text" id="TraktClientId" label="Trakt Client ID" autocomplete="off" />
+                </div>
+
+                <div class="inputContainer">
+                    <input is="emby-input" type="password" id="TraktClientSecret" label="Trakt Client Secret (optional)" autocomplete="off" />
+                    <div class="fieldDescription">Only for legacy Trakt apps. Leave blank for PKCE apps.</div>
+                </div>
+
+                <div class="inputContainer">
+                    <input is="emby-input" type="text" id="TraktUsername" label="Trakt Username" autocomplete="off" />
+                    <div class="fieldDescription">Lists are created under this Trakt account.</div>
+                </div>
+
+                <div class="inputContainer">
+                    <input is="emby-input" type="password" id="TraktAccessToken" label="Access Token" autocomplete="off" />
+                    <div class="fieldDescription">Filled automatically by the device authorization below.</div>
+                </div>
+
+                <div class="inputContainer">
+                    <input is="emby-input" type="password" id="TraktRefreshToken" label="Refresh Token" autocomplete="off" />
+                </div>
+
+                <h2 class="sectionTitle">Device Authorization</h2>
+                <p class="fieldDescription">
+                    Generates an 8-character code. Open the verification page and enter the code to link this Jellyfin server to Trakt.
+                </p>
+
+                <div id="TraktDeviceCodePanel" style="display:none; margin: 1em 0; padding: 1em; border: 1px solid rgba(128,128,128,.4); border-radius: 6px;">
+                    <div>Verification page:
+                        <a id="TraktVerificationUrl" href="https://auth.trakt.tv/activate" target="_blank" rel="noopener">https://auth.trakt.tv/activate</a>
+                    </div>
+                    <div style="margin-top: .5em;">Your code: <strong id="TraktUserCode" style="font-size: 1.6em; letter-spacing: 3px;"></strong></div>
+                    <div id="TraktDeviceStatus" class="fieldDescription" style="margin-top: .5em;"></div>
+                </div>
+
+                <div>
+                    <button is="emby-button" type="button" id="TraktGetDeviceCode" class="raised block emby-button">
+                        <span>Get Device Code</span>
+                    </button>
+                </div>
+
+                <h2 class="sectionTitle">Sync Settings</h2>
+
+                <div class="checkboxContainer">
+                    <label class="emby-checkbox-label">
+                        <input is="emby-checkbox" type="checkbox" id="SyncEnabled" />
+                        <span>Enable automatic sync</span>
+                    </label>
+                </div>
+
+                <div class="inputContainer">
+                    <input is="emby-input" type="number" id="SyncIntervalMinutes" label="Sync interval (minutes)" min="60" max="525600" />
+                    <div class="fieldDescription">Default 1440 (24 hours). Minimum 60 minutes.</div>
+                </div>
+
+                <div class="checkboxContainer">
+                    <label class="emby-checkbox-label">
+                        <input is="emby-checkbox" type="checkbox" id="CreateMissingLists" />
+                        <span>Create missing Trakt lists</span>
+                    </label>
+                </div>
+
+                <div class="checkboxContainer">
+                    <label class="emby-checkbox-label">
+                        <input is="emby-checkbox" type="checkbox" id="RemoveOrphanedItems" />
+                        <span>Remove orphaned items from Trakt lists</span>
+                    </label>
+                    <div class="fieldDescription">Removes titles that are no longer part of the matching Jellyfin BoxSet.</div>
+                </div>
+
+                <div class="inputContainer">
+                    <input is="emby-input" type="text" id="TraktListsPrefix" label="Trakt list name prefix" />
+                    <div class="fieldDescription">Example: &quot;Jellyfin - MCU Collection&quot;.</div>
+                </div>
+
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="TraktLastSync">Last sync</label>
+                    <div id="TraktLastSync" class="fieldDescription" style="padding-top: .4em;">No sync has run yet.</div>
+                </div>
+
+                <div>
+                    <button is="emby-button" type="submit" id="TraktSaveButton" class="raised button-submit block emby-button">
+                        <span>Save</span>
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 
-    <div class="card">
-        <h2>Trakt API Credentials</h2>
-        <p>
-            Create an API app at
-            <a href="https://app.trakt.tv/settings/apps/api/new" target="_blank" rel="noopener">app.trakt.tv</a>
-            and copy its Client ID here. PKCE apps do not need a Client Secret.
-        </p>
-
-        <div class="form-group">
-            <label for="TraktClientId">Client ID</label>
-            <input type="text" id="TraktClientId" autocomplete="off" placeholder="your_trakt_client_id">
-        </div>
-
-        <div class="form-group">
-            <label for="TraktClientSecret">Client Secret (optional)</label>
-            <input type="password" id="TraktClientSecret" autocomplete="off" placeholder="leave blank for PKCE apps">
-            <p class="help">Only needed for legacy apps that still issue a secret. Never required for Device Code + PKCE.</p>
-        </div>
-
-        <div class="form-group">
-            <label for="TraktUsername">Trakt Username</label>
-            <input type="text" id="TraktUsername" autocomplete="off" placeholder="your_trakt_username">
-            <p class="help">Lists are created under this account.</p>
-        </div>
-
-        <div class="form-group">
-            <label for="TraktAccessToken">Access Token</label>
-            <input type="password" id="TraktAccessToken" autocomplete="off">
-            <p class="help">Filled automatically by the Device Code flow below. Stored server-side in the plugin configuration.</p>
-        </div>
-
-        <div class="form-group">
-            <label for="TraktRefreshToken">Refresh Token</label>
-            <input type="password" id="TraktRefreshToken" autocomplete="off">
-        </div>
-
-        <button id="saveBtn" type="button">Save Configuration</button>
-        <div id="saveResult" class="status hidden"></div>
-    </div>
-
-    <div class="card">
-        <h2>Device Code Authorization</h2>
-        <p>Use this to authorize without a redirect URL. Trakt shows an 8-character code at the verification page.</p>
-
-        <div id="deviceCodeCard" class="device-code-card hidden">
-            <p style="margin-bottom:6px">Open <a href="#" id="verificationUrlLink" target="_blank" rel="noopener" class="verification-url">the verification page</a> and enter:</p>
-            <div class="user-code" id="userCodeDisplay">--------</div>
-            <p class="help" id="expiresInDisplay">Code expires in 0 seconds.</p>
-            <button id="pollTokenBtn" type="button">I've Authorized — Get Tokens</button>
-        </div>
-
-        <div class="row">
-            <button id="getDeviceCodeBtn" type="button">Get Device Code</button>
-        </div>
-        <div id="deviceCodeResult" class="status hidden"></div>
-    </div>
-
-    <div class="card">
-        <h2>Sync Settings</h2>
-
-        <div class="form-group">
-            <label class="checkbox-label">
-                <input type="checkbox" id="SyncEnabled">
-                Enable automatic sync
-            </label>
-        </div>
-
-        <div class="form-group">
-            <label for="SyncIntervalMinutes">Sync Interval (minutes)</label>
-            <input type="number" id="SyncIntervalMinutes" value="1440" min="60" max="525600">
-            <p class="help">Default 1440 (24 hours). Minimum 60 minutes.</p>
-        </div>
-
-        <div class="form-group">
-            <label class="checkbox-label">
-                <input type="checkbox" id="CreateMissingLists" checked>
-                Create missing Trakt lists
-            </label>
-        </div>
-
-        <div class="form-group">
-            <label class="checkbox-label">
-                <input type="checkbox" id="RemoveOrphanedItems">
-                Remove orphaned items from Trakt lists
-            </label>
-            <p class="help">Removes titles from a Trakt list when they are no longer in the matching Jellyfin BoxSet.</p>
-        </div>
-
-        <div class="form-group">
-            <label for="TraktListsPrefix">List Name Prefix</label>
-            <input type="text" id="TraktListsPrefix" value="Jellyfin">
-            <p class="help">Example: "Jellyfin - MCU Collection".</p>
-        </div>
-
-        <button id="saveSettingsBtn" type="button">Save Sync Settings</button>
-        <div id="settingsResult" class="status hidden"></div>
-    </div>
-
-    <div class="card">
-        <h2>Last Sync</h2>
-        <div id="lastSyncInfo"><p>No sync has run yet.</p></div>
-    </div>
-
-    <script>
+    <script type="text/javascript">
         (function () {
             'use strict';
 
-            var PLUGIN_ID = 'e874be83-fe36-4568-abac-f5ce0574b410';
-            var AUTH_BASE = 'https://auth.trakt.tv';
-            var AUTH_WARNING = document.getElementById('authWarning');
+            var pluginId = 'e874be83-fe36-4568-abac-f5ce0574b410';
+            var authBase = 'https://auth.trakt.tv';
+            var page = null;
             var deviceCode = null;
-            var countdownTimer = null;
+            var pollTimer = null;
+            var pollInFlight = false;
+            var initialized = false;
 
-            function $(id) { return document.getElementById(id); }
-
-            function showMessage(el, message, type) {
-                el.textContent = message;
-                el.className = 'status ' + type;
-                el.classList.remove('hidden');
+            function byId(id) {
+                return document.getElementById(id);
             }
 
-            function hide(el) { el.classList.add('hidden'); }
+            function setBusy(button, busy, idleText) {
+                button.disabled = busy;
+                button.querySelector('span').textContent = busy ? 'Please wait…' : idleText;
+            }
 
-            function configFromForm() {
+            function readForm() {
                 return {
-                    TraktClientId: $('TraktClientId').value.trim(),
-                    TraktClientSecret: $('TraktClientSecret').value.trim(),
-                    TraktUsername: $('TraktUsername').value.trim(),
-                    TraktAccessToken: $('TraktAccessToken').value.trim(),
-                    TraktRefreshToken: $('TraktRefreshToken').value.trim(),
-                    SyncEnabled: $('SyncEnabled').checked,
-                    SyncIntervalMinutes: parseInt($('SyncIntervalMinutes').value, 10) || 1440,
-                    CreateMissingLists: $('CreateMissingLists').checked,
-                    RemoveOrphanedItems: $('RemoveOrphanedItems').checked,
-                    TraktListsPrefix: $('TraktListsPrefix').value.trim() || 'Jellyfin'
+                    TraktClientId: byId('TraktClientId').value.trim(),
+                    TraktClientSecret: byId('TraktClientSecret').value.trim(),
+                    TraktUsername: byId('TraktUsername').value.trim(),
+                    TraktAccessToken: byId('TraktAccessToken').value.trim(),
+                    TraktRefreshToken: byId('TraktRefreshToken').value.trim(),
+                    SyncEnabled: byId('SyncEnabled').checked,
+                    SyncIntervalMinutes: parseInt(byId('SyncIntervalMinutes').value, 10) || 1440,
+                    CreateMissingLists: byId('CreateMissingLists').checked,
+                    RemoveOrphanedItems: byId('RemoveOrphanedItems').checked,
+                    TraktListsPrefix: byId('TraktListsPrefix').value.trim() || 'Jellyfin',
+                    LastSyncAt: byId('TraktLastSync').getAttribute('data-last-sync') || '0001-01-01T00:00:00.0000000Z',
+                    LastSyncedBoxSetCount: parseInt(byId('TraktLastSync').getAttribute('data-boxsets'), 10) || 0,
+                    LastSyncedItemCount: parseInt(byId('TraktLastSync').getAttribute('data-items'), 10) || 0
                 };
             }
 
             function applyConfig(config) {
-                $('TraktClientId').value = config.TraktClientId || '';
-                $('TraktClientSecret').value = config.TraktClientSecret || '';
-                $('TraktUsername').value = config.TraktUsername || '';
-                $('TraktAccessToken').value = config.TraktAccessToken || '';
-                $('TraktRefreshToken').value = config.TraktRefreshToken || '';
-                $('SyncEnabled').checked = !!config.SyncEnabled;
-                $('SyncIntervalMinutes').value = config.SyncIntervalMinutes || 1440;
-                $('CreateMissingLists').checked = config.CreateMissingLists !== false;
-                $('RemoveOrphanedItems').checked = !!config.RemoveOrphanedItems;
-                $('TraktListsPrefix').value = config.TraktListsPrefix || 'Jellyfin';
+                byId('TraktClientId').value = config.TraktClientId || '';
+                byId('TraktClientSecret').value = config.TraktClientSecret || '';
+                byId('TraktUsername').value = config.TraktUsername || '';
+                byId('TraktAccessToken').value = config.TraktAccessToken || '';
+                byId('TraktRefreshToken').value = config.TraktRefreshToken || '';
+                byId('SyncEnabled').checked = !!config.SyncEnabled;
+                byId('SyncIntervalMinutes').value = config.SyncIntervalMinutes || 1440;
+                byId('CreateMissingLists').checked = config.CreateMissingLists !== false;
+                byId('RemoveOrphanedItems').checked = !!config.RemoveOrphanedItems;
+                byId('TraktListsPrefix').value = config.TraktListsPrefix || 'Jellyfin';
 
-                var info = $('lastSyncInfo');
-                if (!config.LastSyncAt || config.LastSyncAt.indexOf('0001-01-01') === 0) {
-                    info.innerHTML = '<p>No sync has run yet.</p>';
+                var lastSync = config.LastSyncAt || '';
+                var el = byId('TraktLastSync');
+                el.setAttribute('data-last-sync', lastSync);
+                el.setAttribute('data-boxsets', config.LastSyncedBoxSetCount || 0);
+                el.setAttribute('data-items', config.LastSyncedItemCount || 0);
+
+                if (!lastSync || lastSync.indexOf('0001-01-01') === 0) {
+                    el.textContent = 'No sync has run yet.';
                 } else {
-                    info.innerHTML =
-                        '<p><strong>Last sync:</strong> ' + new Date(config.LastSyncAt).toLocaleString() + '</p>' +
-                        '<p><strong>BoxSets:</strong> ' + (config.LastSyncedBoxSetCount || 0) + '</p>' +
-                        '<p><strong>Items:</strong> ' + (config.LastSyncedItemCount || 0) + '</p>';
+                    el.textContent = 'Last sync: ' + new Date(lastSync).toLocaleString() +
+                        ' — BoxSets: ' + (config.LastSyncedBoxSetCount || 0) +
+                        ', items: ' + (config.LastSyncedItemCount || 0);
                 }
             }
 
             function loadConfig() {
-                return fetch('/Plugins/' + PLUGIN_ID + '/Configuration', {
-                    credentials: 'include',
-                    headers: { 'Accept': 'application/json' }
-                }).then(function (response) {
-                    if (response.status === 401 || response.status === 403) {
-                        AUTH_WARNING.classList.remove('hidden');
-                        throw new Error('Not signed in to Jellyfin');
-                    }
-                    if (!response.ok) {
-                        throw new Error('HTTP ' + response.status);
-                    }
-                    return response.json();
-                }).then(applyConfig).catch(function (error) {
-                    showMessage($('saveResult'), 'Could not load configuration: ' + error.message, 'error');
+                ApiClient.getPluginConfiguration(pluginId).then(applyConfig).catch(function (error) {
+                    Dashboard.alert('Could not load Trakt Sync configuration: ' + error);
                 });
             }
 
-            function saveConfig(resultEl, successMessage) {
-                var config = configFromForm();
-                return fetch('/Plugins/' + PLUGIN_ID + '/Configuration', {
-                    method: 'POST',
-                    credentials: 'include',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(config)
-                }).then(function (response) {
-                    if (response.status === 401 || response.status === 403) {
-                        AUTH_WARNING.classList.remove('hidden');
-                        throw new Error('Not signed in to Jellyfin');
-                    }
-                    if (!response.ok) {
-                        throw new Error('HTTP ' + response.status);
-                    }
-                    showMessage(resultEl, successMessage, 'success');
-                    applyConfig(config);
+            function saveConfig() {
+                var button = byId('TraktSaveButton');
+                setBusy(button, true, 'Save');
+
+                return ApiClient.updatePluginConfiguration(pluginId, readForm()).then(function (result) {
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                    applyConfig(readForm());
                 }).catch(function (error) {
-                    showMessage(resultEl, 'Could not save: ' + error.message, 'error');
-                });
-            }
-
-            $('saveBtn').addEventListener('click', function () {
-                saveConfig($('saveResult'), 'Configuration saved.');
-            });
-
-            $('saveSettingsBtn').addEventListener('click', function () {
-                saveConfig($('settingsResult'), 'Sync settings saved.');
-            });
-
-            $('getDeviceCodeBtn').addEventListener('click', function () {
-                var clientId = $('TraktClientId').value.trim();
-                if (!clientId) {
-                    showMessage($('deviceCodeResult'), 'Enter your Trakt Client ID first.', 'error');
-                    return;
-                }
-
-                var button = $('getDeviceCodeBtn');
-                button.disabled = true;
-                button.textContent = 'Requesting...';
-                hide($('deviceCodeResult'));
-
-                fetch(AUTH_BASE + '/oauth/device/code', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ client_id: clientId })
-                }).then(function (response) {
-                    if (!response.ok) {
-                        return response.text().then(function (body) {
-                            throw new Error('HTTP ' + response.status + ': ' + body);
-                        });
-                    }
-                    return response.json();
-                }).then(function (result) {
-                    deviceCode = result.device_code;
-                    $('userCodeDisplay').textContent = result.user_code;
-                    var link = $('verificationUrlLink');
-                    link.href = result.verification_url;
-                    link.textContent = result.verification_url;
-                    $('deviceCodeCard').classList.remove('hidden');
-
-                    var seconds = result.expires_in;
-                    $('expiresInDisplay').textContent = 'Code expires in ' + seconds + ' seconds.';
-                    if (countdownTimer) { clearInterval(countdownTimer); }
-                    countdownTimer = setInterval(function () {
-                        seconds -= 1;
-                        $('expiresInDisplay').textContent = 'Code expires in ' + Math.max(seconds, 0) + ' seconds.';
-                        if (seconds <= 0) { clearInterval(countdownTimer); }
-                    }, 1000);
-
-                    showMessage($('deviceCodeResult'), 'Code generated. Open the link and enter the code on Trakt.', 'info');
-                }).catch(function (error) {
-                    showMessage($('deviceCodeResult'), 'Device code request failed: ' + error.message, 'error');
+                    Dashboard.alert('Could not save Trakt Sync configuration: ' + error);
                 }).finally(function () {
-                    button.disabled = false;
-                    button.textContent = 'Get Device Code';
+                    setBusy(button, false, 'Save');
                 });
-            });
+            }
 
-            $('pollTokenBtn').addEventListener('click', function () {
-                var clientId = $('TraktClientId').value.trim();
-                if (!deviceCode) {
-                    showMessage($('deviceCodeResult'), 'Generate a device code first.', 'error');
+            function showDeviceStatus(message) {
+                byId('TraktDeviceStatus').textContent = message;
+            }
+
+            function stopPolling() {
+                if (pollTimer) {
+                    clearInterval(pollTimer);
+                    pollTimer = null;
+                }
+            }
+
+            function pollForToken() {
+                if (!deviceCode || pollInFlight) {
                     return;
                 }
 
-                var button = $('pollTokenBtn');
-                button.disabled = true;
-                button.textContent = 'Checking...';
+                pollInFlight = true;
+                var body = { code: deviceCode, client_id: byId('TraktClientId').value.trim() };
+                var secret = byId('TraktClientSecret').value.trim();
+                if (secret) {
+                    body.client_secret = secret;
+                }
 
-                fetch(AUTH_BASE + '/oauth/device/token', {
+                fetch(authBase + '/oauth/device/token', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ code: deviceCode, client_id: clientId })
+                    body: JSON.stringify(body)
                 }).then(function (response) {
+                    if (response.status === 200) {
+                        return response.json();
+                    }
                     if (response.status === 400) {
-                        throw new Error('Authorization is still pending. Approve the code on Trakt, then try again.');
+                        showDeviceStatus('Waiting for authorization on Trakt…');
+                        return null;
                     }
                     if (response.status === 404) {
-                        throw new Error('The device code is invalid. Generate a new one.');
+                        throw new Error('The device code is invalid.');
                     }
                     if (response.status === 409) {
-                        throw new Error('This code was already used. Generate a new one.');
+                        throw new Error('This device code was already used.');
                     }
                     if (response.status === 410) {
-                        throw new Error('The code expired. Generate a new one.');
+                        throw new Error('The device code expired. Generate a new one.');
                     }
                     if (response.status === 418) {
                         throw new Error('Authorization was denied on Trakt.');
                     }
                     if (response.status === 429) {
-                        throw new Error('Polling too quickly. Wait a few seconds and try again.');
+                        throw new Error('Polling too quickly; wait a few seconds.');
                     }
-                    if (!response.ok) {
-                        return response.text().then(function (body) {
-                            throw new Error('HTTP ' + response.status + ': ' + body);
-                        });
+                    throw new Error('Trakt returned HTTP ' + response.status + '.');
+                }).then(function (token) {
+                    if (!token) {
+                        return;
                     }
-                    return response.json();
-                }).then(function (result) {
-                    $('TraktAccessToken').value = result.access_token || '';
-                    $('TraktRefreshToken').value = result.refresh_token || '';
-                    return saveConfig($('deviceCodeResult'), 'Authorized. Tokens saved.');
-                }).then(function () {
-                    $('deviceCodeCard').classList.add('hidden');
-                    $('deviceCodeResult').textContent = 'Authorization complete. Tokens saved.';
-                    $('deviceCodeResult').className = 'status success';
-                }).catch(function (error) {
-                    showMessage($('deviceCodeResult'), error.message, 'error');
-                }).finally(function () {
-                    button.disabled = false;
-                    button.textContent = "I've Authorized — Get Tokens";
-                });
-            });
 
-            loadConfig();
+                    stopPolling();
+                    byId('TraktAccessToken').value = token.access_token || '';
+                    byId('TraktRefreshToken').value = token.refresh_token || '';
+                    showDeviceStatus('Authorized. Saving tokens…');
+                    return saveConfig().then(function () {
+                        showDeviceStatus('Authorized. Tokens saved.');
+                    });
+                }).catch(function (error) {
+                    stopPolling();
+                    showDeviceStatus(error.message || String(error));
+                }).finally(function () {
+                    pollInFlight = false;
+                });
+            }
+
+            function init() {
+                if (initialized) {
+                    return;
+                }
+
+                page = document.getElementById('TraktSyncConfigurationPage');
+                if (!page || !byId('TraktSyncForm')) {
+                    return;
+                }
+
+                initialized = true;
+
+                byId('TraktGetDeviceCode').addEventListener('click', function () {
+                    var button = byId('TraktGetDeviceCode');
+                    var clientId = byId('TraktClientId').value.trim();
+
+                    if (!clientId) {
+                        Dashboard.alert('Enter your Trakt Client ID first.');
+                        return;
+                    }
+
+                    stopPolling();
+                    setBusy(button, true, 'Get Device Code');
+
+                    fetch(authBase + '/oauth/device/code', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ client_id: clientId })
+                    }).then(function (response) {
+                        if (!response.ok) {
+                            return response.text().then(function (text) {
+                                throw new Error('HTTP ' + response.status + ': ' + text);
+                            });
+                        }
+                        return response.json();
+                    }).then(function (result) {
+                        deviceCode = result.device_code;
+                        byId('TraktVerificationUrl').href = result.verification_url;
+                        byId('TraktVerificationUrl').textContent = result.verification_url;
+                        byId('TraktUserCode').textContent = result.user_code;
+                        byId('TraktDeviceCodePanel').style.display = 'block';
+                        showDeviceStatus('Waiting for authorization on Trakt…');
+
+                        var seconds = result.expires_in;
+                        var interval = Math.max(result.interval || 5, 5) * 1000;
+                        pollTimer = setInterval(function () {
+                            seconds -= interval / 1000;
+                            if (seconds <= 0) {
+                                stopPolling();
+                                showDeviceStatus('The device code expired. Generate a new one.');
+                                return;
+                            }
+                            pollForToken();
+                        }, interval);
+                    }).catch(function (error) {
+                        Dashboard.alert('Could not start device authorization: ' + error.message);
+                    }).finally(function () {
+                        setBusy(button, false, 'Get Device Code');
+                    });
+                });
+
+                byId('TraktSyncForm').addEventListener('submit', function (event) {
+                    event.preventDefault();
+                    saveConfig();
+                });
+
+                page.addEventListener('viewshow', loadConfig);
+
+                if (window.ApiClient) {
+                    loadConfig();
+                }
+            }
+
+            function initWhenReady() {
+                if (document.getElementById('TraktSyncConfigurationPage')) {
+                    init();
+                } else {
+                    setTimeout(initWhenReady, 25);
+                }
+            }
+
+            initWhenReady();
         }());
     </script>
-</body>
-</html>
+</div>

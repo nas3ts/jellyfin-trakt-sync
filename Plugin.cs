@@ -66,6 +66,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         _libraryManager = libraryManager;
         _logger = logger;
         Instance = this;
+
+        if (Configuration.SyncEnabled)
+        {
+            _syncService = new TraktSyncService(
+                _userManager,
+                _libraryManager,
+                Configuration,
+                _logger);
+            _syncService.StartScheduledSync();
+        }
     }
 
     public override void UpdateConfiguration(BasePluginConfiguration updatedConfiguration)
