@@ -132,6 +132,27 @@ public class TraktMediaIds
 }
 
 /// <summary>
+/// IDs of the authenticated Trakt user.
+/// </summary>
+public class TraktUserIds
+{
+    [JsonPropertyName("slug")]
+    public string Slug { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Profile of the authenticated Trakt user.
+/// </summary>
+public class TraktUserProfile
+{
+    [JsonPropertyName("username")]
+    public string Username { get; set; } = string.Empty;
+
+    [JsonPropertyName("ids")]
+    public TraktUserIds Ids { get; set; } = new();
+}
+
+/// <summary>
 /// A movie or show as returned by the Trakt list items endpoint.
 /// </summary>
 public class TraktMediaObject
@@ -139,7 +160,6 @@ public class TraktMediaObject
     [JsonPropertyName("ids")]
     public TraktMediaIds Ids { get; set; } = new();
 }
-
 /// <summary>
 /// An item in a Trakt list.
 /// </summary>

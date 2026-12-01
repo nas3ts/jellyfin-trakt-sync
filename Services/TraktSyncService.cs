@@ -51,6 +51,8 @@ public class TraktApiClient
             Timeout = TimeSpan.FromSeconds(30)
         };
 
+        // Trakt sits behind Cloudflare, which rejects requests that have no User-Agent.
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Jellyfin.Plugin.TraktSync/1.0.5");
         _httpClient.DefaultRequestHeaders.Add("trakt-api-version", ApiVersion);
         _httpClient.DefaultRequestHeaders.Add("trakt-api-key", clientId);
 
@@ -66,6 +68,39 @@ public class TraktApiClient
 
     public string ClientSecret { get; }
     public string RefreshToken { get; }
+
+    private string? _resolvedUserSlug;
+
+    /// <summary>
+    /// Resolves the identifier Trakt accepts in /users/{id}/... paths.
+    /// A Trakt username is not always a valid path identifier (for example
+    /// "nasets_70391f" does not work while its slug "nasets-70391f" does),
+    /// so resolve it once from the authenticated profile.
+    /// </summary>
+    public async Task<string> ResolveUserSlugAsync(CancellationToken cancellationToken = default)
+    {
+        if (!string.IsNullOrWhiteSpace(_resolvedUserSlug))
+        {
+            return _resolvedUserSlug;
+        }
+
+        try
+        {
+            var profile = await _httpClient.GetFromJsonAsync<TraktUserProfile>("/users/me", cancellationToken);
+            if (!string.IsNullOrWhiteSpace(profile?.Ids?.Slug))
+            {
+                _resolvedUserSlug = profile.Ids.Slug;
+                return _resolvedUserSlug;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not resolve the Trakt user slug; using the authenticated user");
+        }
+
+        _resolvedUserSlug = "me";
+        return _resolvedUserSlug;
+    }
 
     /// <summary>
     /// Starts the Trakt Device Code OAuth flow.
@@ -240,20 +275,51 @@ public class TraktApiClient
         CancellationToken cancellationToken = default)
     {
         // Trakt doesn't have a direct "search lists by name" endpoint,
-        // so we fetch all lists and match by slug or name
-        var lists = await _httpClient.GetFromJsonAsync<List<TraktListResponse>>(
-            $"/users/{username}/lists",
-            cancellationToken);
-
-        if (lists == null)
-        {
-            return null;
-        }
-
+        // so page through the user's lists and match by name or slug.
         var slug = Slugify(listName);
-        return lists.FirstOrDefault(l =>
-            string.Equals(l.Name, listName, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(l.Slug, slug, StringComparison.OrdinalIgnoreCase));
+        var page = 1;
+
+        while (true)
+        {
+            using var response = await _httpClient.GetAsync(
+                $"/users/{username}/lists?page={page}&limit=100",
+                cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
+                _logger.LogError(
+                    "Failed to read Trakt lists for user '{User}': {StatusCode} {Error}",
+                    username,
+                    response.StatusCode,
+                    errorContent);
+                return null;
+            }
+
+            var lists = await response.Content.ReadFromJsonAsync<List<TraktListResponse>>(cancellationToken: cancellationToken);
+            if (lists == null)
+            {
+                return null;
+            }
+
+            var match = lists.FirstOrDefault(l =>
+                string.Equals(l.Name, listName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(l.Slug, slug, StringComparison.OrdinalIgnoreCase));
+
+            if (match != null)
+            {
+                return match;
+            }
+
+            if (!response.Headers.TryGetValues("X-Pagination-Page-Count", out var pageCountValues)
+                || !int.TryParse(pageCountValues.FirstOrDefault(), out var pageCount)
+                || page >= pageCount)
+            {
+                return null;
+            }
+
+            page++;
+        }
     }
 
     /// <summary>
@@ -574,6 +640,9 @@ public class TraktSyncService
             var boxSets = GetBoxSets(targetUser.Id);
             _logger.LogInformation("Found {BoxSetCount} BoxSet(s) in Jellyfin", boxSets.Count);
 
+            var syncUser = await _traktClient.ResolveUserSlugAsync();
+            _logger.LogInformation("Syncing to Trakt user '{TraktUser}'", syncUser);
+
             int totalSyncedItems = 0;
             int syncedBoxSets = 0;
 
@@ -597,7 +666,7 @@ public class TraktSyncService
                     var listDescription = $"Synced from Jellyfin BoxSet: {boxSet.Name}";
 
                     var traktList = await _traktClient.GetOrCreateListAsync(
-                        _config.TraktUsername,
+                        syncUser,
                         listName,
                         listDescription,
                         _config.CreateMissingLists);
@@ -609,7 +678,7 @@ public class TraktSyncService
                     }
 
                     var syncResult = await _traktClient.SyncListItemsAsync(
-                        _config.TraktUsername,
+                        syncUser,
                         traktList.Ids.Trakt,
                         syncData.Members,
                         _config.RemoveOrphanedItems);
