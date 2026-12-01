@@ -167,7 +167,9 @@
 
             function loadConfig() {
                 ApiClient.getPluginConfiguration(pluginId).then(applyConfig).catch(function (error) {
-                    Dashboard.alert('Could not load Trakt Sync configuration: ' + error);
+                    describeError(error).then(function (message) {
+                        Dashboard.alert('Could not load Trakt Sync configuration: ' + message);
+                    });
                 });
             }
 
@@ -178,8 +180,12 @@
                 return ApiClient.updatePluginConfiguration(pluginId, readForm()).then(function (result) {
                     Dashboard.processPluginConfigurationUpdateResult(result);
                     applyConfig(readForm());
+                    return true;
                 }).catch(function (error) {
-                    Dashboard.alert('Could not save Trakt Sync configuration: ' + error);
+                    return describeError(error).then(function (message) {
+                        Dashboard.alert('Could not save Trakt Sync configuration: ' + message);
+                        return false;
+                    });
                 }).finally(function () {
                     setBusy(button, false, 'Save');
                 });
@@ -187,6 +193,21 @@
 
             function showDeviceStatus(message) {
                 byId('TraktDeviceStatus').textContent = message;
+            }
+
+            function describeError(error) {
+                if (error && typeof error.status === 'number' && typeof error.text === 'function') {
+                    return error.text().then(function (body) {
+                        var message = 'HTTP ' + error.status;
+                        if (body) {
+                            message += ': ' + body.slice(0, 300);
+                        }
+                        return message;
+                    }).catch(function () {
+                        return 'HTTP ' + error.status;
+                    });
+                }
+                return Promise.resolve(error && error.message ? error.message : String(error));
             }
 
             function stopPolling() {
@@ -245,8 +266,10 @@
                     byId('TraktAccessToken').value = token.access_token || '';
                     byId('TraktRefreshToken').value = token.refresh_token || '';
                     showDeviceStatus('Authorized. Saving tokens…');
-                    return saveConfig().then(function () {
-                        showDeviceStatus('Authorized. Tokens saved.');
+                    return saveConfig().then(function (saved) {
+                        showDeviceStatus(saved
+                            ? 'Authorized. Tokens saved.'
+                            : 'Authorized, but the tokens could not be saved. Check the error above.');
                     });
                 }).catch(function (error) {
                     stopPolling();

@@ -53,7 +53,6 @@ public class TraktApiClient
 
         _httpClient.DefaultRequestHeaders.Add("trakt-api-version", ApiVersion);
         _httpClient.DefaultRequestHeaders.Add("trakt-api-key", clientId);
-        _httpClient.DefaultRequestHeaders.Add("Content-Type", "application/json");
 
         if (!string.IsNullOrWhiteSpace(accessToken))
         {
@@ -186,14 +185,21 @@ public class TraktApiClient
         string username,
         string listName,
         string description,
+        bool createIfMissing = true,
         CancellationToken cancellationToken = default)
     {
         // Try to find existing list
         var existingList = await FindListByNameAsync(username, listName, cancellationToken);
         if (existingList != null)
         {
-            _logger.LogInformation("Found existing Trakt list: {ListName} (ID: {ListId})", listName, existingList.Ids);
+            _logger.LogInformation("Found existing Trakt list: {ListName} (ID: {ListId})", listName, existingList.Ids.Trakt);
             return existingList;
+        }
+
+        if (!createIfMissing)
+        {
+            _logger.LogInformation("Trakt list '{ListName}' does not exist and CreateMissingLists is disabled", listName);
+            return null;
         }
 
         // Create new list
@@ -201,11 +207,11 @@ public class TraktApiClient
         {
             Name = listName,
             Description = description,
-            Privacy = false,
+            Privacy = "public",
             DisplayNumbers = false,
             AllowComments = true,
-            SortByRank = true,
-            SortHow = true
+            SortBy = "rank",
+            SortHow = "asc"
         };
 
         var response = await _httpClient.PostAsJsonAsync(
@@ -221,7 +227,7 @@ public class TraktApiClient
         }
 
         var createdList = await response.Content.ReadFromJsonAsync<TraktListResponse>(cancellationToken: cancellationToken);
-        _logger.LogInformation("Created Trakt list: {ListName} (ID: {ListId})", listName, createdList?.Ids);
+        _logger.LogInformation("Created Trakt list: {ListName} (ID: {ListId})", listName, createdList?.Ids.Trakt);
         return createdList;
     }
 
@@ -273,7 +279,7 @@ public class TraktApiClient
         };
 
         var response = await _httpClient.PostAsJsonAsync(
-            $"/sync/users/{username}/lists/{listId}/items",
+            $"/users/{username}/lists/{listId}/items",
             syncRequest,
             cancellationToken);
 
@@ -286,14 +292,102 @@ public class TraktApiClient
 
         var syncResponse = await response.Content.ReadFromJsonAsync<TraktSyncResponse>(cancellationToken: cancellationToken);
         _logger.LogInformation(
-            "Synced {ItemCount} items to Trakt list {ListId}: Added={Added}, Existing={Existing}, Deleted={Deleted}",
+            "Synced {ItemCount} items to Trakt list {ListId}: Added={Added}, Existing={Existing}",
             items.Count,
             listId,
-            syncResponse?.Added,
-            syncResponse?.Existing,
-            syncResponse?.Deleted);
+            syncResponse?.Added.Movies + syncResponse?.Added.Shows,
+            syncResponse?.Existing.Movies + syncResponse?.Existing.Shows);
+
+        if (removeOrphaned && syncResponse != null)
+        {
+            await RemoveOrphanedItemsAsync(username, listId, items, cancellationToken);
+        }
 
         return syncResponse;
+    }
+
+    /// <summary>
+    /// Removes list items that are no longer part of the Jellyfin BoxSet.
+    /// </summary>
+    private async Task RemoveOrphanedItemsAsync(
+        string username,
+        int listId,
+        List<TraktListItem> desiredItems,
+        CancellationToken cancellationToken)
+    {
+        List<TraktListItemResponse>? currentItems;
+        try
+        {
+            currentItems = await _httpClient.GetFromJsonAsync<List<TraktListItemResponse>>(
+                $"/users/{username}/lists/{listId}/items/movie,show",
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not read items from Trakt list {ListId}; skipping orphan removal", listId);
+            return;
+        }
+
+        if (currentItems == null || currentItems.Count == 0)
+        {
+            return;
+        }
+
+        var desiredMovies = desiredItems
+            .Where(i => i.Ids.Tmdb.HasValue)
+            .Select(i => i.Ids.Tmdb!.Value)
+            .ToHashSet();
+        var desiredShows = desiredItems
+            .Where(i => i.Ids.Tvdb.HasValue)
+            .Select(i => i.Ids.Tvdb!.Value)
+            .ToHashSet();
+
+        var orphanedMovies = currentItems
+            .Where(i => string.Equals(i.Type, "movie", StringComparison.OrdinalIgnoreCase))
+            .Select(i => i.Movie?.Ids.Tmdb)
+            .Where(id => id.HasValue && !desiredMovies.Contains(id.Value))
+            .Select(id => id!.Value)
+            .ToList();
+
+        var orphanedShows = currentItems
+            .Where(i => string.Equals(i.Type, "show", StringComparison.OrdinalIgnoreCase))
+            .Select(i => i.Show?.Ids.Tvdb)
+            .Where(id => id.HasValue && !desiredShows.Contains(id.Value))
+            .Select(id => id!.Value)
+            .ToList();
+
+        if (orphanedMovies.Count == 0 && orphanedShows.Count == 0)
+        {
+            return;
+        }
+
+        var removeRequest = new
+        {
+            movies = orphanedMovies.Select(tmdb => new { ids = new { tmdb } }).ToList(),
+            shows = orphanedShows.Select(tvdb => new { ids = new { tvdb } }).ToList()
+        };
+
+        var response = await _httpClient.PostAsJsonAsync(
+            $"/users/{username}/lists/{listId}/items/remove",
+            removeRequest,
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogError(
+                "Failed to remove orphaned items from Trakt list {ListId}: {StatusCode} {Error}",
+                listId,
+                response.StatusCode,
+                errorContent);
+            return;
+        }
+
+        _logger.LogInformation(
+            "Removed {MovieCount} movie(s) and {ShowCount} show(s) from Trakt list {ListId}",
+            orphanedMovies.Count,
+            orphanedShows.Count,
+            listId);
     }
 
     /// <summary>
@@ -434,13 +528,16 @@ public class TraktSyncService
             return;
         }
 
+        // Run once shortly after startup/config change, then on the configured interval.
         _syncTimer = new System.Threading.Timer(
             _ => RunSyncAsync().GetAwaiter().GetResult(),
             null,
-            TimeSpan.FromMinutes(_config.SyncIntervalMinutes),
+            TimeSpan.FromSeconds(30),
             TimeSpan.FromMinutes(_config.SyncIntervalMinutes));
 
-        _logger.LogInformation("Trakt Sync scheduled every {Interval} minutes", _config.SyncIntervalMinutes);
+        _logger.LogInformation(
+            "Trakt Sync will run in 30 seconds, then every {Interval} minutes",
+            _config.SyncIntervalMinutes);
     }
 
     public void StopScheduledSync()
@@ -493,8 +590,7 @@ public class TraktSyncService
 
                     if (!_config.CreateMissingLists)
                     {
-                        _logger.LogInformation("CreateMissingLists is false, skipping BoxSet '{BoxSetName}'", boxSet.Name);
-                        continue;
+                        _logger.LogInformation("CreateMissingLists is false; existing lists will still be updated");
                     }
 
                     var listName = $"{_config.TraktListsPrefix} - {boxSet.Name}";
@@ -503,7 +599,8 @@ public class TraktSyncService
                     var traktList = await _traktClient.GetOrCreateListAsync(
                         _config.TraktUsername,
                         listName,
-                        listDescription);
+                        listDescription,
+                        _config.CreateMissingLists);
 
                     if (traktList == null)
                     {
@@ -513,13 +610,13 @@ public class TraktSyncService
 
                     var syncResult = await _traktClient.SyncListItemsAsync(
                         _config.TraktUsername,
-                        traktList.Ids,
+                        traktList.Ids.Trakt,
                         syncData.Members,
                         _config.RemoveOrphanedItems);
 
                     if (syncResult != null)
                     {
-                        totalSyncedItems += syncResult.Added + syncResult.Existing;
+                        totalSyncedItems += syncResult.AddedOrExisting;
                         syncedBoxSets++;
                         _logger.LogInformation(
                             "BoxSet '{BoxSetName}' synced: {Matched} matched, {Unmatched} unmatched items",
@@ -537,6 +634,7 @@ public class TraktSyncService
             _config.LastSyncAt = DateTime.UtcNow;
             _config.LastSyncedBoxSetCount = syncedBoxSets;
             _config.LastSyncedItemCount = totalSyncedItems;
+            Plugin.Instance?.SaveConfiguration();
 
             _logger.LogInformation(
                 "Trakt sync complete: {BoxSetCount} BoxSet(s), {ItemCount} item(s)",

@@ -69,12 +69,19 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
         if (Configuration.SyncEnabled)
         {
-            _syncService = new TraktSyncService(
-                _userManager,
-                _libraryManager,
-                Configuration,
-                _logger);
-            _syncService.StartScheduledSync();
+            try
+            {
+                _syncService = new TraktSyncService(
+                    _userManager,
+                    _libraryManager,
+                    Configuration,
+                    _logger);
+                _syncService.StartScheduledSync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Could not start Trakt Sync on startup");
+            }
         }
     }
 
@@ -82,17 +89,26 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     {
         base.UpdateConfiguration(updatedConfiguration);
 
-        // Restart scheduled sync with new config
-        _syncService?.StopScheduledSync();
-        if (Configuration.SyncEnabled)
+        // Restart scheduled sync with new config. Never fail the save because of it.
+        try
         {
-            _syncService = new TraktSyncService(
-                _userManager,
-                _libraryManager,
-                Configuration,
-                _logger);
-            _syncService.StartScheduledSync();
-            _logger.LogInformation("Trakt Sync scheduled sync started");
+            _syncService?.StopScheduledSync();
+            _syncService = null;
+
+            if (Configuration.SyncEnabled)
+            {
+                _syncService = new TraktSyncService(
+                    _userManager,
+                    _libraryManager,
+                    Configuration,
+                    _logger);
+                _syncService.StartScheduledSync();
+                _logger.LogInformation("Trakt Sync scheduled sync started");
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not start Trakt Sync scheduled sync");
         }
     }
 

@@ -7,7 +7,7 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Nullable>enable</Nullable>
     <AnalysisMode>AllEnabledByDefault</AnalysisMode>
-    <Version>1.0.4</Version>
+    <Version>1.0.5</Version>
     <Description>Jellyfin plugin to sync BoxSets as Trakt lists</Description>
     <PackageId>Jellyfin.Plugin.TraktSync</PackageId>
     <Authors>media-server</Authors>

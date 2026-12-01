@@ -8,20 +8,20 @@
     "guid": "e874be83-fe36-4568-abac-f5ce0574b410",
     "versions": [
       {
+        "version": "1.0.5.0",
+        "changelog": "Fix saving the configuration when all Trakt credentials are filled in, and align list/token requests with the current Trakt API.",
+        "targetAbi": "12.0.0",
+        "sourceUrl": "https://github.com/nas3ts/jellyfin-trakt-sync/releases/download/v1.0.5/Jellyfin.Plugin.TraktSync_1.0.5.0.zip",
+        "checksum": "6B372D2455F8D560AF0CB3C8E888AB33",
+        "timestamp": "2026-12-02T01:40:00Z"
+      },
+      {
         "version": "1.0.4.0",
         "changelog": "Fix the plugin settings page so it renders and saves inside the Jellyfin dashboard, and resume scheduled sync after a server restart.",
         "targetAbi": "12.0.0",
         "sourceUrl": "https://github.com/nas3ts/jellyfin-trakt-sync/releases/download/v1.0.4/Jellyfin.Plugin.TraktSync_1.0.4.0.zip",
         "checksum": "22A226DAB594478368DF1BD3B46B997C",
         "timestamp": "2026-12-02T01:20:00Z"
-      },
-      {
-        "version": "1.0.3.0",
-        "changelog": "Fix plugin catalog package format, config page, and Trakt device authentication endpoints.",
-        "targetAbi": "12.0.0",
-        "sourceUrl": "https://github.com/nas3ts/jellyfin-trakt-sync/releases/download/v1.0.3/Jellyfin.Plugin.TraktSync_1.0.3.0.zip",
-        "checksum": "276D5C1F6EF3A08D8E444F753A0E24FC",
-        "timestamp": "2026-12-02T00:00:00Z"
       }
     ]
   }
