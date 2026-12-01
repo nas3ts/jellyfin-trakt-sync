@@ -160,6 +160,7 @@ public class TraktMediaObject
     [JsonPropertyName("ids")]
     public TraktMediaIds Ids { get; set; } = new();
 }
+
 /// <summary>
 /// An item in a Trakt list.
 /// </summary>
@@ -185,4 +186,44 @@ public class BoxSetSyncData
     public List<TraktListItem> Members { get; set; } = new();
     public int MatchedMemberCount { get; set; }
     public int UnmatchedMemberCount { get; set; }
+}
+
+/// <summary>
+/// Trakt account limits returned by GET /users/settings.
+/// </summary>
+public class TraktUserSettings
+{
+    [JsonPropertyName("limits")]
+    public TraktLimits? Limits { get; set; }
+}
+
+/// <summary>
+/// Trakt account limits.
+/// </summary>
+public class TraktLimits
+{
+    [JsonPropertyName("list")]
+    public TraktListLimit? List { get; set; }
+}
+
+/// <summary>
+/// Trakt personal-list limit.
+/// </summary>
+public class TraktListLimit
+{
+    [JsonPropertyName("count")]
+    public int Count { get; set; }
+
+    [JsonPropertyName("item_count")]
+    public int ItemCount { get; set; }
+}
+
+/// <summary>
+/// Current Trakt personal-list usage and limit.
+/// </summary>
+public class TraktListQuota
+{
+    public int Count { get; set; }
+    public int Limit { get; set; }
+    public bool IsFull => Limit > 0 && Count >= Limit;
 }

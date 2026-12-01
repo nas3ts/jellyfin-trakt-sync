@@ -21,7 +21,9 @@ public class PluginConfiguration : BasePluginConfiguration
         SyncIntervalMinutes = 1440; // 24 hours
         CreateMissingLists = true;
         RemoveOrphanedItems = false;
-        TraktListsPrefix = "Jellyfin";
+        TraktListsPrefix = string.Empty;
+        SyncAllBoxSets = true;
+        SelectedBoxSetIds = new List<string>();
     }
 
     /// <summary>
@@ -90,4 +92,31 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Number of items synced in last run.
     /// </summary>
     public int LastSyncedItemCount { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether every Jellyfin BoxSet is synced.
+    /// When false, only the BoxSets in <see cref="SelectedBoxSetIds"/> are synced.
+    /// </summary>
+    public bool SyncAllBoxSets { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the Jellyfin BoxSet IDs selected for syncing when
+    /// <see cref="SyncAllBoxSets"/> is false.
+    /// </summary>
+    public List<string> SelectedBoxSetIds { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the number of personal lists currently on the Trakt account.
+    /// </summary>
+    public int TraktListCount { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Trakt account's personal-list limit.
+    /// </summary>
+    public int TraktListLimit { get; set; }
+
+    /// <summary>
+    /// Gets or sets a summary of why the last sync did not complete every BoxSet.
+    /// </summary>
+    public string LastSyncError { get; set; } = string.Empty;
 }

@@ -103,6 +103,22 @@ public class TraktApiClient
     }
 
     /// <summary>
+    /// Gets the Trakt user settings including personal-list limits.
+    /// </summary>
+    public async Task<TraktUserSettings?> GetUserSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _httpClient.GetFromJsonAsync<TraktUserSettings>("/users/settings", cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not fetch Trakt user settings");
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Starts the Trakt Device Code OAuth flow.
     /// Returns the device code, user code, verification URL, and polling interval.
     /// </summary>
@@ -457,6 +473,54 @@ public class TraktApiClient
     }
 
     /// <summary>
+    /// Gets all personal lists for the given user.
+    /// </summary>
+    public async Task<List<TraktListResponse>?> GetUserListsAsync(
+        string username,
+        CancellationToken cancellationToken = default)
+    {
+        var lists = new List<TraktListResponse>();
+        var page = 1;
+
+        while (true)
+        {
+            using var response = await _httpClient.GetAsync(
+                $"/users/{username}/lists?page={page}&limit=100",
+                cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
+                _logger.LogError(
+                    "Failed to read Trakt lists for user '{User}': {StatusCode} {Error}",
+                    username,
+                    response.StatusCode,
+                    errorContent);
+                return null;
+            }
+
+            var pageLists = await response.Content.ReadFromJsonAsync<List<TraktListResponse>>(cancellationToken: cancellationToken);
+            if (pageLists == null || pageLists.Count == 0)
+            {
+                break;
+            }
+
+            lists.AddRange(pageLists);
+
+            if (!response.Headers.TryGetValues("X-Pagination-Page-Count", out var pageCountValues)
+                || !int.TryParse(pageCountValues.FirstOrDefault(), out var pageCount)
+                || page >= pageCount)
+            {
+                break;
+            }
+
+            page++;
+        }
+
+        return lists;
+    }
+
+    /// <summary>
     /// Converts a list name to a URL-friendly slug.
     /// </summary>
     private static string Slugify(string name)
@@ -632,24 +696,54 @@ public class TraktSyncService
 
         try
         {
+            // Fetch Trakt account limits
+            var settings = await _traktClient.GetUserSettingsAsync();
+            var listLimit = settings?.Limits?.List?.Count ?? 0;
+            _config.TraktListLimit = listLimit;
+
             // Get the primary user (first user)
             var users = _userManager.GetUsers();
             var targetUser = users.FirstOrDefault() ?? throw new InvalidOperationException("No users found in Jellyfin");
 
             // Get all BoxSets
-            var boxSets = GetBoxSets(targetUser.Id);
-            _logger.LogInformation("Found {BoxSetCount} BoxSet(s) in Jellyfin", boxSets.Count);
+            var allBoxSets = GetBoxSets(targetUser.Id);
+            _logger.LogInformation("Found {BoxSetCount} BoxSet(s) in Jellyfin", allBoxSets.Count);
+
+            // Filter BoxSets based on configuration
+            var boxSets = allBoxSets;
+            if (!_config.SyncAllBoxSets && _config.SelectedBoxSetIds.Count > 0)
+            {
+                var selectedIds = _config.SelectedBoxSetIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                boxSets = allBoxSets.Where(b => selectedIds.Contains(b.Id.ToString())).ToList();
+                _logger.LogInformation("SyncAllBoxSets is false; {FilteredCount} of {TotalCount} BoxSets selected", boxSets.Count, allBoxSets.Count);
+            }
 
             var syncUser = await _traktClient.ResolveUserSlugAsync();
             _logger.LogInformation("Syncing to Trakt user '{TraktUser}'", syncUser);
 
+            // Count existing Trakt lists to track quota
+            var existingLists = await _traktClient.GetUserListsAsync(syncUser);
+            int currentListCount = existingLists?.Count ?? 0;
+            _config.TraktListCount = currentListCount;
+            _logger.LogInformation("Current Trakt list count: {Count}/{Limit}", currentListCount, listLimit);
+
             int totalSyncedItems = 0;
             int syncedBoxSets = 0;
+            var quotaErrors = new List<string>();
 
             foreach (var boxSet in boxSets)
             {
                 try
                 {
+                    // Check quota before creating a new list
+                    if (_config.CreateMissingLists && listLimit > 0 && currentListCount >= listLimit)
+                    {
+                        var msg = $"Trakt personal-list limit reached ({currentListCount}/{listLimit}). BoxSet '{boxSet.Name}' was not synced.";
+                        _logger.LogWarning(msg);
+                        quotaErrors.Add(msg);
+                        continue;
+                    }
+
                     var syncData = await BuildBoxSetSyncDataAsync(boxSet);
                     if (syncData.Members.Count == 0)
                     {
@@ -662,7 +756,9 @@ public class TraktSyncService
                         _logger.LogInformation("CreateMissingLists is false; existing lists will still be updated");
                     }
 
-                    var listName = $"{_config.TraktListsPrefix} - {boxSet.Name}";
+                    var listName = string.IsNullOrWhiteSpace(_config.TraktListsPrefix)
+                        ? boxSet.Name
+                        : $"{_config.TraktListsPrefix} - {boxSet.Name}";
                     var listDescription = $"Synced from Jellyfin BoxSet: {boxSet.Name}";
 
                     var traktList = await _traktClient.GetOrCreateListAsync(
@@ -687,6 +783,7 @@ public class TraktSyncService
                     {
                         totalSyncedItems += syncResult.AddedOrExisting;
                         syncedBoxSets++;
+                        currentListCount++;
                         _logger.LogInformation(
                             "BoxSet '{BoxSetName}' synced: {Matched} matched, {Unmatched} unmatched items",
                             syncData.MatchedMemberCount,
@@ -698,6 +795,9 @@ public class TraktSyncService
                     _logger.LogError(ex, "Failed to sync BoxSet '{BoxSetName}' to Trakt", boxSet.Name);
                 }
             }
+
+            _config.TraktListCount = currentListCount;
+            _config.LastSyncError = string.Join("; ", quotaErrors);
 
             // Update configuration with sync stats
             _config.LastSyncAt = DateTime.UtcNow;

@@ -82,13 +82,34 @@
 
                 <div class="inputContainer">
                     <input is="emby-input" type="text" id="TraktListsPrefix" label="Trakt list name prefix" />
-                    <div class="fieldDescription">Example: &quot;Jellyfin - MCU Collection&quot;.</div>
+                    <div class="fieldDescription">Example: "MCU Collection". Leave blank for no prefix.</div>
+                </div>
+
+                <h2 class="sectionTitle">Trakt Quota</h2>
+                <div class="fieldDescription" id="TraktQuotaDisplay" style="display: none; margin-top: .5em; padding: .75em; background: rgba(128,128,128,.1); border-radius: 4px;">
+                    <div>Lists used: <strong id="TraktQuotaUsed">0</strong> / <strong id="TraktQuotaLimit">0</strong></div>
+                    <div id="TraktQuotaWarning" style="color: #e65c00; margin-top: .5em; display: none;"></div>
+                </div>
+
+                <h2 class="sectionTitle">Collections to Sync</h2>
+                <div class="checkboxContainer">
+                    <label class="emby-checkbox-label">
+                        <input is="emby-checkbox" type="checkbox" id="SyncAllBoxSets" />
+                        <span>Sync all Jellyfin BoxSets</span>
+                    </label>
+                </div>
+                <div id="BoxSetPickerPanel" style="display: none; margin-top: 1em;">
+                    <div class="fieldDescription">Choose which BoxSets to sync when "Sync all" is off.</div>
+                    <div id="BoxSetCheckboxList" style="max-height: 300px; overflow-y: auto; border: 1px solid rgba(128,128,128,.3); border-radius: 4px; padding: .5em;"></div>
+                    <div id="BoxSetPickerStatus" class="fieldDescription" style="margin-top: .5em;"></div>
                 </div>
 
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="TraktLastSync">Last sync</label>
                     <div id="TraktLastSync" class="fieldDescription" style="padding-top: .4em;">No sync has run yet.</div>
                 </div>
+
+                <div id="TraktLastSyncError" class="fieldDescription" style="color: #e65c00; margin-top: .5em; display: none;"></div>
 
                 <div>
                     <button is="emby-button" type="submit" id="TraktSaveButton" class="raised button-submit block emby-button">
@@ -110,6 +131,7 @@
             var pollTimer = null;
             var pollInFlight = false;
             var initialized = false;
+            var boxSetsCache = [];
 
             function byId(id) {
                 return document.getElementById(id);
@@ -117,7 +139,7 @@
 
             function setBusy(button, busy, idleText) {
                 button.disabled = busy;
-                button.querySelector('span').textContent = busy ? 'Please wait…' : idleText;
+                button.querySelector('span').textContent = busy ? 'Please wait...' : idleText;
             }
 
             function readForm() {
@@ -131,11 +153,20 @@
                     SyncIntervalMinutes: parseInt(byId('SyncIntervalMinutes').value, 10) || 1440,
                     CreateMissingLists: byId('CreateMissingLists').checked,
                     RemoveOrphanedItems: byId('RemoveOrphanedItems').checked,
-                    TraktListsPrefix: byId('TraktListsPrefix').value.trim() || 'Jellyfin',
+                    TraktListsPrefix: byId('TraktListsPrefix').value.trim(),
+                    SyncAllBoxSets: byId('SyncAllBoxSets').checked,
+                    SelectedBoxSetIds: getSelectedBoxSetIds(),
                     LastSyncAt: byId('TraktLastSync').getAttribute('data-last-sync') || '0001-01-01T00:00:00.0000000Z',
                     LastSyncedBoxSetCount: parseInt(byId('TraktLastSync').getAttribute('data-boxsets'), 10) || 0,
                     LastSyncedItemCount: parseInt(byId('TraktLastSync').getAttribute('data-items'), 10) || 0
                 };
+            }
+
+            function getSelectedBoxSetIds() {
+                var checkboxes = byId('BoxSetCheckboxList').querySelectorAll('input[type="checkbox"]:checked');
+                var ids = [];
+                checkboxes.forEach(function (cb) { ids.push(cb.value); });
+                return ids;
             }
 
             function applyConfig(config) {
@@ -148,7 +179,9 @@
                 byId('SyncIntervalMinutes').value = config.SyncIntervalMinutes || 1440;
                 byId('CreateMissingLists').checked = config.CreateMissingLists !== false;
                 byId('RemoveOrphanedItems').checked = !!config.RemoveOrphanedItems;
-                byId('TraktListsPrefix').value = config.TraktListsPrefix || 'Jellyfin';
+                byId('TraktListsPrefix').value = config.TraktListsPrefix || '';
+                byId('SyncAllBoxSets').checked = config.SyncAllBoxSets !== false;
+                updateBoxSetPickerVisibility();
 
                 var lastSync = config.LastSyncAt || '';
                 var el = byId('TraktLastSync');
@@ -163,6 +196,86 @@
                         ' — BoxSets: ' + (config.LastSyncedBoxSetCount || 0) +
                         ', items: ' + (config.LastSyncedItemCount || 0);
                 }
+
+                // Trakt quota display
+                var quotaDisplay = byId('TraktQuotaDisplay');
+                var quotaUsed = byId('TraktQuotaUsed');
+                var quotaLimit = byId('TraktQuotaLimit');
+                var quotaWarning = byId('TraktQuotaWarning');
+
+                if (config.TraktListLimit && config.TraktListLimit > 0) {
+                    quotaDisplay.style.display = 'block';
+                    quotaUsed.textContent = config.TraktListCount || 0;
+                    quotaLimit.textContent = config.TraktListLimit;
+                    if (config.TraktListCount >= config.TraktListLimit) {
+                        quotaWarning.textContent = 'Trakt personal-list limit reached. No new lists can be created.';
+                        quotaWarning.style.display = 'block';
+                    } else {
+                        quotaWarning.style.display = 'none';
+                    }
+                } else {
+                    quotaDisplay.style.display = 'none';
+                }
+
+                // Last sync error
+                var errorEl = byId('TraktLastSyncError');
+                if (config.LastSyncError) {
+                    errorEl.textContent = 'Last sync issue: ' + config.LastSyncError;
+                    errorEl.style.display = 'block';
+                } else {
+                    errorEl.style.display = 'none';
+                }
+            }
+
+            function updateBoxSetPickerVisibility() {
+                var panel = byId('BoxSetPickerPanel');
+                var syncAll = byId('SyncAllBoxSets').checked;
+                panel.style.display = syncAll ? 'none' : 'block';
+            }
+
+            function loadBoxSets() {
+                if (boxSetsCache.length > 0) {
+                    renderBoxSetPicker(boxSetsCache);
+                    return;
+                }
+
+                byId('BoxSetPickerStatus').textContent = 'Loading BoxSets from Jellyfin...';
+
+                // Use the Jellyfin API to get all BoxSets
+                ApiClient.getItems({
+                    IncludeItemTypes: 'BoxSet',
+                    Recursive: true,
+                    Fields: 'Name,Id',
+                    SortBy: 'SortName'
+                }).then(function (result) {
+                    boxSetsCache = result.Items || [];
+                    renderBoxSetPicker(boxSetsCache);
+                }).catch(function (error) {
+                    byId('BoxSetPickerStatus').textContent = 'Could not load BoxSets: ' + (error.message || error);
+                    console.error('BoxSet load error:', error);
+                });
+            }
+
+            function renderBoxSetPicker(boxSets) {
+                var container = byId('BoxSetCheckboxList');
+                var selectedIds = byId('SyncAllBoxSets').checked ? [] : (window._lastSelectedIds || []);
+
+                if (!boxSets.length) {
+                    container.innerHTML = '<div class="fieldDescription">No BoxSets found in Jellyfin.</div>';
+                    byId('BoxSetPickerStatus').textContent = '';
+                    return;
+                }
+
+                var html = boxSets.map(function (bs) {
+                    var checked = selectedIds.length === 0 || selectedIds.indexOf(bs.Id) >= 0 ? 'checked' : '';
+                    return '<label class="emby-checkbox-label" style="display:block; margin:.25em 0;">' +
+                        '<input is="emby-checkbox" type="checkbox" value="' + bs.Id + '" ' + checked + ' />' +
+                        '<span>' + bs.Name + '</span>' +
+                        '</label>';
+                }).join('');
+
+                container.innerHTML = html;
+                byId('BoxSetPickerStatus').textContent = boxSets.length + ' BoxSet(s) found.';
             }
 
             function loadConfig() {
@@ -238,7 +351,7 @@
                         return response.json();
                     }
                     if (response.status === 400) {
-                        showDeviceStatus('Waiting for authorization on Trakt…');
+                        showDeviceStatus('Waiting for authorization on Trakt...');
                         return null;
                     }
                     if (response.status === 404) {
@@ -265,7 +378,7 @@
                     stopPolling();
                     byId('TraktAccessToken').value = token.access_token || '';
                     byId('TraktRefreshToken').value = token.refresh_token || '';
-                    showDeviceStatus('Authorized. Saving tokens…');
+                    showDeviceStatus('Authorized. Saving tokens...');
                     return saveConfig().then(function (saved) {
                         showDeviceStatus(saved
                             ? 'Authorized. Tokens saved.'
@@ -290,6 +403,13 @@
                 }
 
                 initialized = true;
+
+                byId('SyncAllBoxSets').addEventListener('change', function () {
+                    updateBoxSetPickerVisibility();
+                    if (!this.checked) {
+                        loadBoxSets();
+                    }
+                });
 
                 byId('TraktGetDeviceCode').addEventListener('click', function () {
                     var button = byId('TraktGetDeviceCode');
@@ -320,7 +440,7 @@
                         byId('TraktVerificationUrl').textContent = result.verification_url;
                         byId('TraktUserCode').textContent = result.user_code;
                         byId('TraktDeviceCodePanel').style.display = 'block';
-                        showDeviceStatus('Waiting for authorization on Trakt…');
+                        showDeviceStatus('Waiting for authorization on Trakt...');
 
                         var seconds = result.expires_in;
                         var interval = Math.max(result.interval || 5, 5) * 1000;
