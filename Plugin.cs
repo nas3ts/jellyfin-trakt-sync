@@ -32,13 +32,20 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public override Guid Id => Guid.Parse("e874be83-fe36-4568-abac-f5ce0574b410");
 
+    public override string Description => "Syncs Jellyfin BoxSets to Trakt lists.";
+
+    /// <summary>
+    /// Gets the active plugin instance.
+    /// </summary>
+    public static Plugin? Instance { get; private set; }
+
     public IEnumerable<PluginPageInfo> GetPages()
     {
         return new[]
         {
             new PluginPageInfo
             {
-                Name = "Trakt Sync Configuration",
+                Name = "TraktSync",
                 EmbeddedResourcePath = "Jellyfin.Plugin.TraktSync.Web.config.html",
                 DisplayName = "Trakt Sync",
             }
@@ -58,6 +65,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         _userManager = userManager;
         _libraryManager = libraryManager;
         _logger = logger;
+        Instance = this;
     }
 
     public override void UpdateConfiguration(BasePluginConfiguration updatedConfiguration)

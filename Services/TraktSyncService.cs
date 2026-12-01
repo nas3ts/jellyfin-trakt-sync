@@ -25,6 +25,7 @@ namespace Jellyfin.Plugin.TraktSync.Services;
 public class TraktApiClient
 {
     private const string BaseUrl = "https://api.trakt.tv";
+    private const string AuthBaseUrl = "https://auth.trakt.tv";
     private const string ApiVersion = "2";
 
     private readonly HttpClient _httpClient;
@@ -75,7 +76,7 @@ public class TraktApiClient
     {
         var request = new { client_id = _clientId };
 
-        var response = await _httpClient.PostAsJsonAsync("/oauth/device/code", request, cancellationToken);
+        var response = await _httpClient.PostAsJsonAsync($"{AuthBaseUrl}/oauth/device/code", request, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
@@ -102,14 +103,18 @@ public class TraktApiClient
         string deviceCode,
         CancellationToken cancellationToken = default)
     {
-        var request = new
+        var request = new Dictionary<string, object>
         {
-            code = deviceCode,
-            client_id = _clientId,
-            client_secret = string.IsNullOrWhiteSpace(_clientSecret) ? null : _clientSecret
+            ["code"] = deviceCode,
+            ["client_id"] = _clientId
         };
 
-        var response = await _httpClient.PostAsJsonAsync("/oauth/token", request, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(_clientSecret))
+        {
+            request["client_secret"] = _clientSecret;
+        }
+
+        var response = await _httpClient.PostAsJsonAsync($"{AuthBaseUrl}/oauth/device/token", request, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
@@ -132,17 +137,21 @@ public class TraktApiClient
     /// </summary>
     public async Task<TokenResponse?> RefreshAccessTokenAsync(CancellationToken cancellationToken = default)
     {
-        var refreshRequest = new
+        var refreshRequest = new Dictionary<string, object>
         {
-            refresh_token = RefreshToken,
-            client_id = _clientId,
-            client_secret = string.IsNullOrWhiteSpace(ClientSecret) ? null : ClientSecret,
-            redirect_uri = "urn:ietf:wg:oauth:2.0:oob",
-            grant_type = "refresh_token"
+            ["refresh_token"] = RefreshToken,
+            ["client_id"] = _clientId,
+            ["redirect_uri"] = "urn:ietf:wg:oauth:2.0:oob",
+            ["grant_type"] = "refresh_token"
         };
 
+        if (!string.IsNullOrWhiteSpace(ClientSecret))
+        {
+            refreshRequest["client_secret"] = ClientSecret;
+        }
+
         var response = await _httpClient.PostAsync(
-            "/oauth/token",
+            $"{AuthBaseUrl}/oauth/token",
             JsonContent.Create(refreshRequest),
             cancellationToken);
 
@@ -408,6 +417,7 @@ public class TraktSyncService
         // Update configuration with new tokens
         _config.TraktAccessToken = tokenResponse.AccessToken;
         _config.TraktRefreshToken = tokenResponse.RefreshToken;
+        Plugin.Instance?.UpdateConfiguration(_config);
 
         // Reinitialize the client with the new access token
         InitializeTraktClient();
